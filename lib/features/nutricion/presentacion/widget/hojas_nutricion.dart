@@ -44,6 +44,7 @@ Future<EleccionAlimento?> elegirCantidad(
   String? tiempo,
   double? gramos,
   String textoBoton = 'Agregar',
+  bool elegirTiempo = true,
 }) {
   return mostrarHojaModerna<EleccionAlimento>(
     context,
@@ -52,6 +53,7 @@ Future<EleccionAlimento?> elegirCantidad(
       tiempo: tiempo ?? TiempoComida.segunHora().clave,
       gramos: gramos ?? alimento.porcionG,
       textoBoton: textoBoton,
+      elegirTiempo: elegirTiempo,
     ),
   );
 }
@@ -61,12 +63,14 @@ class _HojaCantidad extends StatefulWidget {
   final String tiempo;
   final double gramos;
   final String textoBoton;
+  final bool elegirTiempo;
 
   const _HojaCantidad({
     required this.alimento,
     required this.tiempo,
     required this.gramos,
     required this.textoBoton,
+    this.elegirTiempo = true,
   });
 
   @override
@@ -116,30 +120,32 @@ class _HojaCantidadState extends State<_HojaCantidad> {
         children: [
           EtiquetasAlimento(a.etiquetas, compactas: false),
           if (a.etiquetas.isNotEmpty) const SizedBox(height: AppEspaciado.md),
-          const Text(
-            '¿EN QUÉ COMIDA?',
-            style: TextStyle(
-              fontSize: 11.5,
-              letterSpacing: 1.2,
-              fontWeight: FontWeight.w700,
-              color: AppColores.textoSecundario,
+          if (widget.elegirTiempo) ...[
+            const Text(
+              '¿EN QUÉ COMIDA?',
+              style: TextStyle(
+                fontSize: 11.5,
+                letterSpacing: 1.2,
+                fontWeight: FontWeight.w700,
+                color: AppColores.textoSecundario,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final t in TiempoComida.todos)
-                ChipApp(
-                  texto: t.nombre,
-                  icono: t.icono,
-                  activo: _tiempo == t.clave,
-                  onTap: () => setState(() => _tiempo = t.clave),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppEspaciado.lg),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final t in TiempoComida.todos)
+                  ChipApp(
+                    texto: t.nombre,
+                    icono: t.icono,
+                    activo: _tiempo == t.clave,
+                    onTap: () => setState(() => _tiempo = t.clave),
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppEspaciado.lg),
+          ],
           const Text(
             '¿CUÁNTO?',
             style: TextStyle(

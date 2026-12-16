@@ -78,7 +78,15 @@ void main() {
     }
     // Ejercicio del lunes con grupo, tempo y velocidad a la vista.
     expect(find.text('Sentadilla hack'), findsOneWidget);
-    for (final e in ['GRUPO MUSCULAR', 'SERIES', 'REPS', 'PESO', 'DESCANSO', 'TEMPO', 'VELOCIDAD', 'OBSERVACIONES']) {
+    for (final e in ['SERIES', 'REPS', 'PESO', 'DESCANSO']) {
+      expect(find.text(e), findsWidgets, reason: e);
+    }
+    // Tempo y velocidad van plegados, con su resumen a la vista.
+    expect(find.text('Tempo 2-1 · Lento'), findsOneWidget);
+    await tester.tap(find.text('Tempo 2-1 · Lento'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    for (final e in ['TEMPO BAJADA', 'TEMPO SUBIDA', 'POR LADO', 'VELOCIDAD', 'ESFUERZO (RPE)', 'OBSERVACIONES']) {
       expect(find.text(e), findsWidgets, reason: e);
     }
     expect(find.text('Lento'), findsOneWidget);
@@ -107,5 +115,44 @@ void main() {
     final hack = r.dias.first.ejercicios.first;
     expect(hack.tempoBajadaSeg, 2);
     expect(hack.velocidad, 'LENTO');
+  });
+
+  testWidgets('la guía explica cada tipo y su leyenda sin desbordarse', (tester) async {
+    await _abrir(tester, _FuenteFalsa(_rutinaEjemplo()));
+    await tester.tap(find.byTooltip('¿Cómo se usa cada tipo?'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('¿Cómo se usa cada tipo de rutina?'), findsOneWidget);
+    expect(find.text('Ganar fuerza y músculo trabajando ejercicio por ejercicio.'), findsOneWidget);
+
+    // La leyenda va al final de la fila de tipos: hay que deslizarla.
+    final fila = find.descendant(of: find.byType(BottomSheet), matching: find.byType(ListView)).first;
+    await tester.dragUntilVisible(find.text('Leyenda'), fila, const Offset(-200, 0));
+    await tester.ensureVisible(find.text('Leyenda'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Leyenda'));
+    await tester.pumpAndSettle();
+    expect(find.text('Por lado'), findsWidgets);
+    expect(find.textContaining('Ámbar'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('el buscador de ejercicios se abre desde la fila vacía', (tester) async {
+    await _abrir(tester, _FuenteFalsa(RutinaAdmin(nombre: 'Nueva')));
+    await tester.tap(find.text('Musculación').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Toca para buscarlo'), findsOneWidget);
+    await tester.tap(find.text('Elegir ejercicio'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Crear ejercicio con fotos'), findsOneWidget);
+
+    // Escrito a mano: queda en la fila.
+    await tester.enterText(find.descendant(of: find.byType(BottomSheet), matching: find.byType(TextField)), 'Burpee');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Usar "Burpee"'));
+    await tester.pumpAndSettle();
+    expect(find.text('Burpee'), findsOneWidget);
+    expect(find.text('Sin grupo · toca para cambiar'), findsOneWidget);
   });
 }

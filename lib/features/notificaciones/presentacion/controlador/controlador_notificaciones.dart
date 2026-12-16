@@ -9,7 +9,16 @@ class ControladorNotificaciones {
   ControladorNotificaciones()
     : _repositorio = RepositorioNotificacionesImpl(HttpService());
 
-  Future<List<Notificacion>> obtener() => _repositorio.obtener();
+  /// Los de autorregistro van siempre primero (un cliente esperando para
+  /// entrar); el resto conserva el orden del servidor. List.sort de Dart no es
+  /// estable, por eso se separa en dos listas.
+  Future<List<Notificacion>> obtener() async {
+    final lista = await _repositorio.obtener();
+    return [
+      ...lista.where((n) => n.tipo == TipoNotificacion.autoregistro),
+      ...lista.where((n) => n.tipo != TipoNotificacion.autoregistro),
+    ];
+  }
 
   Future<void> marcarLeido(int id) => _repositorio.marcarLeido(id);
 

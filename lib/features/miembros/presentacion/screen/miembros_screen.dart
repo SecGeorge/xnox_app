@@ -1,14 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:xnox_app/features/caja/presentacion/caja_cerrada.dart';
 import 'package:xnox_app/core/network/http_service.dart';
+import 'package:xnox_app/core/permisos/permisos.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
 import 'package:xnox_app/core/widgets/campana_avisos.dart';
 import 'package:xnox_app/core/widgets/diseno_app.dart';
 import 'package:xnox_app/core/widgets/widgets_comunes.dart';
+import 'package:xnox_app/features/nutricion/presentacion/screen/nutricion_socio_admin_screen.dart';
 import 'package:xnox_app/features/miembros/dominio/entidades/miembro.dart';
 import 'package:xnox_app/features/miembros/presentacion/controlador/controlador_miembros.dart';
+import 'package:xnox_app/core/widgets/hoja_moderna.dart';
+import 'package:xnox_app/features/miembros/datos/repositorio_registro_miembro.dart';
+import 'package:xnox_app/features/miembros/dominio/entidades/registro_miembro.dart';
+import 'package:xnox_app/features/miembros/presentacion/screen/cobrar_membresia_screen.dart';
+import 'package:xnox_app/features/miembros/presentacion/screen/nuevo_miembro_screen.dart';
+import 'package:xnox_app/features/miembros/presentacion/widget/piezas_registro.dart';
+import 'package:xnox_app/features/rutinas_admin/presentacion/screen/rutinas_miembro_screen.dart';
 import 'package:xnox_app/core/widgets/imagen_red.dart';
+import 'package:xnox_app/features/autoregistro/datos/repositorio_autoregistro.dart';
+import 'package:xnox_app/features/autoregistro/presentacion/screen/autoregistro_screen.dart';
 
 /// Qué lista se ve. Arranca en [atencion]: los que están por vencer y los
 /// vencidos a recuperar, que son a quienes hay que llamar primero.
@@ -50,10 +62,202 @@ class _MiembrosScreenState extends State<MiembrosScreen> {
   _Vista _vista = _Vista.atencion;
   String _busqueda = '';
 
+  /// Registrar socios (y cobrarles) desde la app: `mobile_miembros_gestion`.
+  bool _puedeRegistrar = false;
+  Permisos _permisos = Permisos.desde('', 0);
+
+  /// Clientes que se inscribieron solos con el QR y esperan aprobación.
+  int _porAprobar = 0;
+  int _porAprobarVencidos = 0;
+
   @override
   void initState() {
     super.initState();
     _cargarMiembros();
+    _contarAutoregistros();
+    Permisos.cargar().then((p) {
+      if (mounted) {
+        setState(() {
+          _permisos = p;
+          _puedeRegistrar = p.tiene(PermisosMovil.miembrosGestion);
+        });
+      }
+    });
+  }
+
+  // ------------------------------------------------------ Acciones del socio
+
+  bool get _puedeCobrar => _permisos.tiene(PermisosMovil.pagosRegistrar);
+  bool get _puedeRutinas => _permisos.tiene(PermisosMovil.rutinas);
+  bool get _puedeNutricion => _permisos.tiene(PermisosMovil.nutricion);
+
+  /// Hoja con lo que se puede hacer con el socio: renovar, contrato futuro y
+  /// rutinas y nutrición. Las reglas de renovar son las de la lista de Miembros del web.
+  Future<void> _accionesMiembro(Miembro m) async {
+    if (m.id == null) return;
+    final accion = await mostrarHojaModerna<String>(
+      context,
+      builder: (ctx) => HojaModerna(
+        cabecera: _avatar(m.imagen, m.iniciales, tamano: 46),
+        titulo: m.nombre,
+        subtitulo: '${m.plan} · ${m.etiquetaEstado}',
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_puedeCobrar && m.puedeRenovar)
+              _opcion(
+                ctx,
+                'renovar',
+                Icons.autorenew_rounded,
+                m.sinMembresia ? 'Vender membresía' : 'Renovar membresía',
+                'Cobrar un nuevo plan desde hoy',
+              ),
+            if (_puedeCobrar && m.puedeContratoFuturo)
+              _opcion(
+                ctx,
+                'futuro',
+                Icons.event_repeat_rounded,
+                'Renovar por adelantado',
+                m.fechaVencimiento == null
+                    ? 'Contrato futuro'
+                    : 'Contrato futuro: inicia después del '
+                          '${DateFormat('dd/MM/yyyy').format(m.fechaVencimiento!)}',
+              ),
+            if (_puedeCobrar && m.saldoPendiente > 0)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.account_balance_wallet_rounded,
+                  color: AppColores.deudor,
+                ),
+                title: Text('Debe S/ ${m.saldoPendiente.toStringAsFixed(2)}'),
+                subtitle: const Text(
+                  'Para renovar primero debe pagar su deuda (desde el panel web).',
+                ),
+              ),
+            if (_puedeRutinas)
+              _opcion(
+                ctx,
+                'rutinas',
+                Icons.fitness_center_rounded,
+                'Rutinas',
+                'Ver, crear o asignar sus rutinas',
+              ),
+            if (_puedeNutricion)
+              _opcion(
+                ctx,
+                'nutricion',
+                Icons.restaurant_rounded,
+                'Nutrición',
+                'Su plan de comidas, controles y metas',
+              ),
+            if (!_puedeCobrar && !_puedeRutinas && !_puedeNutricion)
+              const Padding(
+                padding: EdgeInsets.all(AppEspaciado.md),
+                child: Text(
+                  'Tu rol no tiene acciones para este socio.',
+                  style: TextStyle(color: AppColores.textoSecundario),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || accion == null) return;
+    switch (accion) {
+      case 'renovar':
+      case 'futuro':
+        await _cobrar(m, futuro: accion == 'futuro');
+      case 'rutinas':
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) =>
+                RutinasMiembroScreen(miembroId: m.id!, nombreMiembro: m.nombre),
+          ),
+        );
+      case 'nutricion':
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) =>
+                NutricionSocioAdminScreen(miembroId: m.id!, nombre: m.nombre),
+          ),
+        );
+    }
+  }
+
+  Widget _opcion(
+    BuildContext ctx,
+    String valor,
+    IconData icono,
+    String titulo,
+    String subtitulo,
+  ) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    leading: IconoSuave(icono, color: AppColores.primario),
+    title: Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700)),
+    subtitle: Text(subtitulo),
+    trailing: const Icon(Icons.chevron_right_rounded),
+    onTap: () => Navigator.of(ctx).pop(valor),
+  );
+
+  /// Igual que el web: sin caja abierta no se abre el cobro (salvo el permiso
+  /// «Cobrar con la caja cerrada»).
+  Future<void> _cobrar(Miembro m, {required bool futuro}) async {
+    final repo = RepositorioRegistroMiembro();
+    final abierta = await repo.cajaAbierta();
+    if (!mounted) return;
+    if (!abierta && !_permisos.enRol(PermisosEspeciales.cobrarSinCaja)) {
+      final abrio = await avisarCajaCerrada(context, accion: 'registrar el pago');
+      if (!abrio || !mounted) return;
+    }
+    final cobrado = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => CobrarMembresiaScreen(
+          miembro: MiembroRegistrado(
+            id: m.id!,
+            matricula: m.matricula,
+            nombre: m.nombre,
+            codigo: m.documento,
+          ),
+          modoFuturo: futuro,
+          fechaFinActual: futuro && m.fechaVencimiento != null
+              ? fechaIso(m.fechaVencimiento!)
+              : null,
+          titulo: futuro ? 'Registrar contrato futuro' : 'Renovar membresía',
+        ),
+      ),
+    );
+    if (cobrado == true && mounted) _cargarMiembros();
+  }
+
+  /// Las alertas (por vencer / a recuperar) no traen contrato ni matrícula:
+  /// se toman de la lista completa.
+  void _accionesAlerta(MiembroAlerta a) {
+    final m = _miembros.where((x) => x.id == a.miembroId).firstOrNull;
+    if (m != null) _accionesMiembro(m);
+  }
+
+  Future<void> _contarAutoregistros() async {
+    final c = await RepositorioAutoregistro().contar();
+    if (!mounted) return;
+    setState(() {
+      _porAprobar = c.total;
+      _porAprobarVencidos = c.vencidos;
+    });
+  }
+
+  Future<void> _abrirAutoregistro() async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const AutoregistroScreen()));
+    if (!mounted) return;
+    _contarAutoregistros();
+    _cargarMiembros();
+  }
+
+  Future<void> _nuevoMiembro() async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const NuevoMiembroScreen()));
+    if (mounted) _cargarMiembros();
   }
 
   Future<void> _cargarMiembros() async {
@@ -140,13 +344,47 @@ class _MiembrosScreenState extends State<MiembrosScreen> {
   @override
   Widget build(BuildContext context) {
     return PantallaApp(
-      onRefresh: _cargarMiembros,
+      onRefresh: () async {
+        _contarAutoregistros();
+        await _cargarMiembros();
+      },
       children: [
-        const CabeceraApp(
+        CabeceraApp(
           titulo: 'Miembros',
           subtitulo: 'Socios del gimnasio y su estado',
-          acciones: [CampanaAvisos(redonda: true)],
+          acciones: [
+            if (_puedeRegistrar)
+              BotonRedondo(
+                icono: Icons.person_add_alt_1_rounded,
+                tooltip: 'Registrar miembro',
+                onTap: _nuevoMiembro,
+              ),
+            const CampanaAvisos(redonda: true),
+          ],
         ),
+        if (_puedeRegistrar && _porAprobar > 0) ...[
+          const SizedBox(height: AppEspaciado.md),
+          TarjetaPlana(
+            padding: EdgeInsets.zero,
+            colorBorde: _porAprobarVencidos > 0
+                ? AppColores.error.withValues(alpha: 0.45)
+                : null,
+            child: FilaApp(
+              inicio: IconoSuave(
+                Icons.how_to_reg_rounded,
+                color: _porAprobarVencidos > 0 ? AppColores.error : AppColores.primario,
+              ),
+              titulo: _porAprobar == 1
+                  ? '1 cliente por aprobar'
+                  : '$_porAprobar clientes por aprobar',
+              subtitulo: _porAprobarVencidos > 0
+                  ? '$_porAprobarVencidos pasaron el tiempo límite'
+                  : 'Se inscribieron con el QR de recepción',
+              fin: const Icon(Icons.chevron_right_rounded),
+              onTap: _abrirAutoregistro,
+            ),
+          ),
+        ],
         const SizedBox(height: AppEspaciado.md + 4),
         PortadaFoto(
           foto: FotosApp.hombros,
@@ -154,26 +392,32 @@ class _MiembrosScreenState extends State<MiembrosScreen> {
           altura: 170,
           etiqueta: 'Socios',
           titulo: _cargando ? '…' : '${_miembros.length} miembros',
-          pie: Row(
-            children: [
-              DatoPortada(
-                icono: Icons.check_circle_rounded,
-                valor: '${_conteo(_Vista.activos)}',
-                pie: 'activos',
-              ),
-              const SizedBox(width: 16),
-              DatoPortada(
-                icono: Icons.schedule_rounded,
-                valor: '${_porVencer.length}',
-                pie: 'por vencer',
-              ),
-              const SizedBox(width: 16),
-              DatoPortada(
-                icono: Icons.replay_rounded,
-                valor: '${_aRecuperar.length}',
-                pie: 'a recuperar',
-              ),
-            ],
+          // Los tres datos no caben en teléfonos angostos (~360 dp) o con
+          // letra grande: se achican juntos en vez de desbordar.
+          pie: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              children: [
+                DatoPortada(
+                  icono: Icons.check_circle_rounded,
+                  valor: '${_conteo(_Vista.activos)}',
+                  pie: 'activos',
+                ),
+                const SizedBox(width: 16),
+                DatoPortada(
+                  icono: Icons.schedule_rounded,
+                  valor: '${_porVencer.length}',
+                  pie: 'por vencer',
+                ),
+                const SizedBox(width: 16),
+                DatoPortada(
+                  icono: Icons.replay_rounded,
+                  valor: '${_aRecuperar.length}',
+                  pie: 'a recuperar',
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: AppEspaciado.md),
@@ -345,6 +589,7 @@ class _MiembrosScreenState extends State<MiembrosScreen> {
         : DateFormat("d MMM", 'es').format(a.fechaFin!);
 
     return TarjetaPlana(
+      onTap: () => _accionesAlerta(a),
       padding: const EdgeInsets.all(14),
       child: Row(
         children: [
@@ -505,6 +750,7 @@ class _MiembrosScreenState extends State<MiembrosScreen> {
         ? DateFormat('dd MMM yyyy', 'es').format(m.fechaVencimiento!)
         : 'Sin contrato';
     return TarjetaPlana(
+      onTap: () => _accionesMiembro(m),
       padding: const EdgeInsets.all(14),
       child: Row(
         children: [

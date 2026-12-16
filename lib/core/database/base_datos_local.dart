@@ -12,7 +12,7 @@ class BaseDatosLocal {
   static final BaseDatosLocal instancia = BaseDatosLocal._interno();
 
   static const _nombreArchivo = 'xnox_app.db';
-  static const _version = 20;
+  static const _version = 22;
 
   /// Código de la empresa de desarrollo que se sembraba mientras se trabajaba
   /// contra el servidor local. Ya no se siembra: la migración v5 la borra.
@@ -325,6 +325,18 @@ class BaseDatosLocal {
         await db.execute('ALTER TABLE ejercicio ADD COLUMN rpe INTEGER');
       }
     }
+    if (desde < 21) {
+      // v21: recuperación activa o pasiva entre los intervalos del HIIT.
+      if (!await _existeColumna(db, 'rutina_dia', 'recuperacion')) {
+        await db.execute('ALTER TABLE rutina_dia ADD COLUMN recuperacion TEXT');
+      }
+    }
+    if (desde < 22) {
+      // v22: el gimnasio indica si el ejercicio se hace con cada lado.
+      if (!await _existeColumna(db, 'ejercicio', 'por_lado')) {
+        await db.execute('ALTER TABLE ejercicio ADD COLUMN por_lado INTEGER NOT NULL DEFAULT 0');
+      }
+    }
   }
 
   /// Valor de partida para las filas que ya existían: mientras un gimnasio no
@@ -482,6 +494,7 @@ class BaseDatosLocal {
         tiempo_limite_seg INTEGER,
         intervalo_seg INTEGER,
         descanso_bloque_seg INTEGER,
+        recuperacion TEXT,
         FOREIGN KEY (rutina_id) REFERENCES rutina (id) ON DELETE CASCADE
       )
     ''');
@@ -500,6 +513,7 @@ class BaseDatosLocal {
         tempo_subida_seg INTEGER,
         velocidad TEXT,
         rpe INTEGER,
+        por_lado INTEGER NOT NULL DEFAULT 0,
         nombre TEXT NOT NULL,
         series INTEGER NOT NULL DEFAULT 0,
         repeticiones INTEGER NOT NULL DEFAULT 0,

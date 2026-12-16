@@ -1,6 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xnox_app/features/entrenamiento_funcional/dominio/metodologia.dart';
 import 'package:xnox_app/features/entrenamiento_funcional/dominio/motor_rutina.dart';
+import 'package:xnox_app/features/entrenamiento_funcional/dominio/formatos.dart';
+import 'package:xnox_app/features/entrenamiento_funcional/dominio/hiit.dart';
+import 'package:xnox_app/features/rutinas_admin/dominio/formatos_admin.dart';
+import 'package:xnox_app/features/rutinas_admin/dominio/hiit_admin.dart';
 import 'package:xnox_app/features/rutinas_admin/dominio/rutina_admin.dart';
 
 // Mismos casos que tests/rutinas/pruebas_rutinas_funcionales.php del sistema
@@ -263,6 +267,127 @@ void main() {
       expect(e.plan.rpe, 7);
       expect(e.toJson(1)['rpe'], 7);
       expect(EjercicioAdmin(nombre: 'x').toJson(1).containsKey('rpe'), isFalse);
+    });
+  });
+
+  group('HIIT', () {
+    DiaAdmin tabata() {
+      final b = DiaAdmin.nuevo('Lunes', 'HIIT')
+        ..ejercicios.addAll([EjercicioAdmin(nombre: 'Burpees'), EjercicioAdmin(nombre: 'Sentadilla con salto')]);
+      b.aplicarProtocolo(Hiit.protocolo('TABATA')!);
+      return b;
+    }
+
+    test('Tabata: 8 intervalos de 20/10 y dura lo mismo que en el web', () {
+      final b = tabata();
+      expect(b.rondas, 4);
+      expect(b.intervalosHiit, 8);
+      expect(b.protocoloHiit, 'TABATA');
+      expect(b.trabajoDuroHiit, 160);
+      expect(MotorRutina.duracionBloque(b.plan), 8 * 20 + 7 * 10);
+    });
+
+    test('relación trabajo:recuperación', () {
+      expect(Hiit.relacion(20, 10), '2:1');
+      expect(Hiit.relacion(30, 30), '1:1');
+      expect(Hiit.relacion(30, 60), '1:2');
+      expect(Hiit.relacion(60, 75), '1:1,3');
+    });
+
+    test('protocolo según el nivel y personalizado', () {
+      expect(Hiit.porNivel('PRINCIPIANTE').valor, 'PRINCIPIANTE');
+      expect(Hiit.porNivel('AVANZADO').valor, 'TABATA');
+      expect(Hiit.porNivel(null).valor, '30_30');
+      final b = tabata()..aplicarIntervalo(25, 10);
+      expect(b.protocoloHiit, Hiit.personalizado);
+    });
+
+    test('avisos: tiempos distintos, principiantes y trabajo del día', () {
+      final b = tabata();
+      b.ejercicios[1].trabajoSeg = 40;
+      expect(b.avisosHiit([b], null).first, contains('distintos'));
+      b.aplicarIntervalo(30, 15);
+      expect(b.avisosHiit([b], 'PRINCIPIANTE').any((a) => a.contains('principiantes')), isTrue);
+      b
+        ..aplicarIntervalo(60, 60)
+        ..rondas = 30;
+      expect(b.avisosHiit([b], null).any((a) => a.contains('30 min')), isTrue);
+    });
+
+    test('calentamiento antes y recuperación de ida y vuelta', () {
+      final b = tabata()..recuperacion = 'PASIVA';
+      final cal = calentamientoHiit('Lunes');
+      expect(b.tieneCalentamiento([cal, b]), isTrue);
+      expect(b.tieneCalentamiento([b, cal]), isFalse);
+      final json = b.toJson(1);
+      expect(json['recuperacion'], 'PASIVA');
+      expect(DiaAdmin.fromJson(Map<String, dynamic>.from(json)).recuperacion, 'PASIVA');
+      expect(b.copia().recuperacion, 'PASIVA');
+      expect(b.plan.recuperacion, 'PASIVA');
+      final pasos = MotorRutina.expandirBloque(b.plan, 0);
+      expect(pasos.where((p) => p.esDescanso).every((p) => p.recuperacion == 'PASIVA'), isTrue);
+      expect(Hiit.etiquetaRecuperacion('ACTIVA'), 'RECUPERACIÓN ACTIVA');
+    });
+  });
+
+  group('EMOM, AMRAP, Movilidad y por lado', () {
+    EjercicioAdmin ej(String n, {int reps = 0, int? trabajo, bool lado = false}) =>
+        EjercicioAdmin(nombre: n, repeticiones: reps, trabajoSeg: trabajo, porLado: lado);
+
+    test('por lado cuenta doble en los pasos y en la duración (igual que PHP y web)', () {
+      final b = DiaAdmin(diaSemana: 'Lunes', tipo: 'MOVILIDAD', rondas: 2, descansoRondaSeg: 10, ejercicios: [
+        ej('Isquios', trabajo: 30, lado: true)..descansoSeg = 10,
+        ej('Cuádriceps', trabajo: 30, lado: true),
+      ]);
+      expect(MotorRutina.duracionBloque(b.plan), 2 * (60 + 10 + 60) + 10);
+      expect(MotorRutina.trabajoEstimado(const PlanEjercicio(nombre: 'x', repeticiones: 10, porLado: true)), 60);
+      expect(b.toJson(1)['ejercicios'][0]['por_lado'], 1);
+      expect(EjercicioAdmin.fromJson({'nombre': 'x', 'por_lado': true}).porLado, isTrue);
+    });
+
+    test('EMOM: protocolo, intervalos, estimación y tiempo parejo', () {
+      final b = DiaAdmin(diaSemana: 'Lunes', tipo: 'EMOM', ejercicios: [
+        ej('Burpees', reps: 10),
+        ej('Swing', reps: 18),
+        ej('Remo', reps: 12),
+      ]);
+      b.aplicarProtocoloEmom(Emom.protocolos.first);
+      expect(b.protocoloEmom, 'EMOM_10');
+      expect(b.intervalosEmom, 10);
+      expect(b.estimacionEmom(b.ejercicios[0]).estado, 'ok');
+      expect(b.estimacionEmom(b.ejercicios[1]).estado, 'sin_descanso');
+      expect(b.repsSugeridasEmom(b.ejercicios[1]), 12);
+      expect(b.tiempoParejoEmom, 720);
+      expect(b.avisosEmom.length, 2);
+      expect(MotorRutina.duracionBloque(b.plan), 600);
+    });
+
+    test('AMRAP: ronda estimada, rondas y avisos', () {
+      final b = DiaAdmin(diaSemana: 'Lunes', tipo: 'AMRAP', ejercicios: [ej('Flexiones', reps: 10), ej('Sentadillas', reps: 15)]);
+      b.aplicarProtocoloAmrap(Amrap.protocolos[2]);
+      expect(b.protocoloAmrap, 'MEDIO');
+      expect(b.rondaAmrap, 30 + 45 + 10);
+      expect(b.rondasAmrap, 8);
+      expect(b.avisosAmrap, isEmpty);
+      b.ejercicios
+        ..clear()
+        ..add(ej('Saltos', reps: 3));
+      expect(b.avisosAmrap.any((a) => a.contains('2 a 5')), isTrue);
+    });
+
+    test('Movilidad: modo según el lugar en el día y avisos', () {
+      final fuerza = DiaAdmin(diaSemana: 'Lunes', ejercicios: [EjercicioAdmin(nombre: 'Press', series: 3, repeticiones: 10)]);
+      final mov = DiaAdmin(diaSemana: 'Lunes', tipo: 'MOVILIDAD', ejercicios: [ej('Isquios'), ej('Pecho')]);
+      expect(mov.modoSegunPosicion([fuerza, mov]).valor, 'ESTATICA');
+      expect(mov.modoSegunPosicion([mov, fuerza]).valor, 'DINAMICA');
+      mov.aplicarModoMovilidad(Movilidad.modo('ESTATICA')!);
+      expect(mov.modoMovilidad, 'ESTATICA');
+      expect(mov.avisosMovilidad([mov, fuerza]).first, contains('restar fuerza'));
+      expect(mov.avisosMovilidad([fuerza, mov]), isEmpty);
+      mov.aplicarModoMovilidad(Movilidad.modo('ARTICULAR')!);
+      expect(mov.modoMovilidad, 'ARTICULAR');
+      mov.aplicarModoMovilidad(Movilidad.modo('DINAMICA')!);
+      expect(mov.avisosMovilidad([fuerza, mov]).first, contains('estático'));
     });
   });
 }

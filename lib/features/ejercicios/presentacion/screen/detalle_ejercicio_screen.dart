@@ -265,6 +265,7 @@ class _DetalleEjercicioScreenState extends State<DetalleEjercicioScreen> {
                   child: imagenRed(
                     _imagenes[i],
                     fit: BoxFit.contain,
+                    cacheWidth: 1200,
                     loadingBuilder: (_, hijo, progreso) => progreso == null
                         ? hijo
                         : const Center(
@@ -359,6 +360,7 @@ class _DetalleEjercicioScreenState extends State<DetalleEjercicioScreen> {
               child: imagenRed(
                 _imagenes[i],
                 fit: BoxFit.cover,
+                cacheWidth: 174,
                 errorBuilder: (_, _, _) => const Icon(
                   Icons.fitness_center,
                   size: 18,

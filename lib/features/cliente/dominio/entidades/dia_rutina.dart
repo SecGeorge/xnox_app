@@ -15,6 +15,9 @@ class DiaRutina {
   final int? tiempoLimiteSeg;
   final int? intervaloSeg;
   final int? descansoBloqueSeg;
+
+  /// HIIT: ACTIVA o PASIVA entre intervalos.
+  final String? recuperacion;
   final List<Ejercicio> ejercicios;
 
   DiaRutina({
@@ -27,6 +30,7 @@ class DiaRutina {
     this.tiempoLimiteSeg,
     this.intervaloSeg,
     this.descansoBloqueSeg,
+    this.recuperacion,
     List<Ejercicio>? ejercicios,
   }) : ejercicios = ejercicios ?? [];
 
@@ -43,6 +47,7 @@ class DiaRutina {
     tiempoLimiteSeg: tiempoLimiteSeg,
     intervaloSeg: intervaloSeg,
     descansoBloqueSeg: descansoBloqueSeg,
+    recuperacion: recuperacion,
     ejercicios: [
       for (final e in ejercicios)
         PlanEjercicio(
@@ -56,6 +61,7 @@ class DiaRutina {
           tempoSubidaSeg: e.tempoSubidaSeg,
           velocidad: e.velocidad,
           rpe: e.rpe,
+          porLado: e.porLado,
           observaciones: e.observaciones,
           imagenUrl: e.imagenUrl,
         ),

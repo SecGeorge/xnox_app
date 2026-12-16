@@ -814,6 +814,7 @@ class _HojaAgregarEjercicioState extends State<_HojaAgregarEjercicio> {
                       width: 76,
                       height: 76,
                       fit: BoxFit.cover,
+                      cacheWidth: 228,
                     ),
                   ),
                   Positioned(

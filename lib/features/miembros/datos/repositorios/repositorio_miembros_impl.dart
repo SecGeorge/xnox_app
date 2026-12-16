@@ -13,17 +13,29 @@ class RepositorioMiembrosImpl implements RepositorioMiembros {
     final prefs = await SharedPreferences.getInstance();
     final sucursalId = int.tryParse(prefs.getString('idSucursal') ?? '') ?? 0;
 
-    final payload = {
+    // Sin filtros, sp_miembros_buscarXFiltros oculta a los vencidos sin deuda
+    // (estado 7), como la lista del web. Por eso se piden aparte con el
+    // filtro de estado y se unen: sin ellos no se puede renovar a nadie.
+    final resultados = await Future.wait([
+      _buscarCon(sucursalId, <String, dynamic>{}),
+      _buscarCon(sucursalId, <String, dynamic>{'estado': 7}),
+    ]);
+    final vistos = <int?>{};
+    return [
+      for (final m in [...resultados[0], ...resultados[1]])
+        if (m.id == null || vistos.add(m.id)) m,
+    ];
+  }
+
+  Future<List<Miembro>> _buscarCon(
+    int sucursalId,
+    Map<String, dynamic> filtros,
+  ) async {
+    final response = await _httpService.obtenerConDatos({
       'metodo': 'buscar',
       'sucursal_id': sucursalId,
-      // Sin filtros: el backend devuelve todos los miembros de la sucursal.
-      'filtros': <String, dynamic>{},
-    };
-
-    final response = await _httpService.obtenerConDatos(
-      payload,
-      'miembros.php',
-    );
+      'filtros': filtros,
+    }, 'miembros.php');
 
     // El endpoint `buscar` responde con un arreglo JSON de miembros.
     if (response is List) {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:xnox_app/features/caja/presentacion/caja_cerrada.dart';
 import 'package:xnox_app/core/permisos/permisos.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
 import 'package:xnox_app/core/widgets/diseno_app.dart';
@@ -159,12 +160,9 @@ class _CobrarVentaScreenState extends State<CobrarVentaScreen> {
 
     if (abiertas.isEmpty) {
       if (_permisos.esAdministrador) return (true, null);
-      mostrarMensaje(
-        context,
-        'No hay una caja abierta en esta sucursal. Abre una caja antes de registrar la venta.',
-        tipo: TipoMensaje.advertencia,
-      );
-      return (false, null);
+      final abrio = await avisarCajaCerrada(context, accion: 'registrar la venta');
+      if (!abrio || !mounted) return (false, null);
+      return _resolverCaja();
     }
     if (abiertas.length == 1) return (true, abiertas.first.id);
 

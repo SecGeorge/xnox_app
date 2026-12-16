@@ -9,6 +9,7 @@ import 'package:xnox_app/features/publicidad/presentacion/controlador/controlado
 import 'package:xnox_app/features/publicidad/dominio/entidades/publicidad.dart';
 import 'package:xnox_app/features/publicidad/presentacion/screen/formulario_publicidad_screen.dart';
 import 'package:xnox_app/core/widgets/imagen_red.dart';
+import 'package:xnox_app/features/publicidad/presentacion/widget/hoja_publicar_redes.dart';
 
 class PublicidadScreen extends StatefulWidget {
   const PublicidadScreen({super.key});
@@ -26,6 +27,9 @@ class _PublicidadScreenState extends State<PublicidadScreen> {
   /// pantalla es de solo lectura (se ocultan el botón "Nueva" y el menú ⋮).
   bool _puedeGestionar = false;
 
+  /// Compartir un anuncio en Facebook e Instagram (permiso de Redes sociales).
+  bool _puedeRedes = false;
+
   @override
   void initState() {
     super.initState();
@@ -36,9 +40,10 @@ class _PublicidadScreenState extends State<PublicidadScreen> {
   Future<void> _cargarPermisos() async {
     final permisos = await Permisos.cargar();
     if (!mounted) return;
-    setState(
-      () => _puedeGestionar = permisos.tiene(PermisosMovil.publicidadGestion),
-    );
+    setState(() {
+      _puedeGestionar = permisos.tiene(PermisosMovil.publicidadGestion);
+      _puedeRedes = permisos.tiene(PermisosMovil.redesSociales);
+    });
   }
 
   Future<void> _cargarPublicidades() async {
@@ -368,6 +373,29 @@ class _PublicidadScreenState extends State<PublicidadScreen> {
                       color: AppColores.textoSecundario,
                     ),
                   ),
+                  if (_puedeRedes) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () => mostrarPublicarEnRedes(context, pub),
+                        icon: const Icon(Icons.share_rounded, size: 18),
+                        label: const Text('Publicar en Facebook o Instagram'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColores.primario,
+                          side: BorderSide(
+                            color: AppColores.primario.withValues(alpha: 0.4),
+                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              AppEspaciado.radioSm,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xnox_app/core/network/http_service.dart';
 import 'package:xnox_app/core/servicios/servicio_notificaciones.dart';
+import 'package:xnox_app/features/login/datos/sedes_usuario.dart';
 import 'package:xnox_app/features/login/dominio/entidades/datos_registro.dart';
 import 'package:xnox_app/features/login/dominio/entidades/respuesta_login.dart';
 import 'package:xnox_app/features/login/dominio/entidades/resultado_sucursales.dart';
@@ -61,6 +62,12 @@ class RepositorioAuthImpl implements RepositorioAuth {
         await prefs.setString('tipoUsuario', tipo.codigo);
         if (userData != null) {
           await prefs.setString('idUsuario', userData['idUsuario'].toString());
+          // Prueba firmada de que entró con contraseña: la piden los
+          // endpoints que ya no confían en la cookie (p. ej. Autorregistro).
+          await prefs.setString(
+            'tokenSesion',
+            userData['tokenSesion']?.toString() ?? '',
+          );
           // Rol y permisos (CSV) para gobernar qué ve el usuario en el móvil.
           await prefs.setString('idRol', userData['id_rol']?.toString() ?? '');
           await prefs.setString(
@@ -77,7 +84,19 @@ class RepositorioAuthImpl implements RepositorioAuth {
             'nombreCliente',
             userData['nombre']?.toString() ?? '',
           );
-          final sucursal = userData['sucursal_id'] ?? userData['id_sucursal'];
+          // El login del personal no trae la sede. En gimnasios multisede el
+          // usuario puede no tener acceso a la sede 2, así que se pregunta al
+          // backend cuáles tiene asignadas: arranca en la primera y, si hay
+          // varias, la pantalla de login le deja elegir.
+          dynamic sucursal = userData['sucursal_id'] ?? userData['id_sucursal'];
+          if (tipo != TipoUsuario.cliente) {
+            final sedes = await sucursalesDelUsuario(userData['idUsuario']);
+            await SedesUsuario.guardarLista(sedes);
+            if (sedes.isNotEmpty) {
+              await SedesUsuario.activar(sedes.first);
+              sucursal ??= sedes.first.id;
+            }
+          }
           await prefs.setString('idSucursal', (sucursal ?? 2).toString());
           if (userData['miembro_id'] != null) {
             await prefs.setString(
@@ -107,6 +126,35 @@ class RepositorioAuthImpl implements RepositorioAuth {
     } catch (e) {
       return RespuestaLogin(success: false, message: 'Error inesperado: $e');
     }
+  }
+
+  /// Sedes asignadas al usuario del personal (las mismas que le ofrece el
+  /// panel web), en todas sus empresas. Vacío si no se pudo averiguar.
+  Future<List<Sucursal>> sucursalesDelUsuario(dynamic idUsuario) async {
+    final sedes = <Sucursal>[];
+    if (idUsuario == null) return sedes;
+    try {
+      final empresas = await _httpService.obtenerConDatos({
+        'metodo': 'obtener_empresas',
+        'idUsuario': idUsuario,
+      }, 'usuarios.php');
+      if (empresas is! List) return sedes;
+      for (final empresa in empresas.whereType<Map>()) {
+        final sucursales = await _httpService.obtenerConDatos({
+          'metodo': 'obtener_sucursales',
+          'idUsuario': idUsuario,
+          'idEmpresa': empresa['id'],
+        }, 'usuarios.php');
+        if (sucursales is! List) continue;
+        for (final e in sucursales.whereType<Map>()) {
+          final sede = Sucursal.fromJson(Map<String, dynamic>.from(e));
+          if (sede.id > 0 && sedes.every((s) => s.id != sede.id)) {
+            sedes.add(sede);
+          }
+        }
+      }
+    } catch (_) {}
+    return sedes;
   }
 
   @override

@@ -50,6 +50,13 @@ class Metodologia {
   /// Tipo de ejercicio que el bloque ofrece al elegir del catálogo.
   final String? tipoEjercicio;
 
+  /// Sus reglas van en un panel propio del editor (EMOM, AMRAP, Movilidad).
+  final bool conPanel;
+
+  /// Sin tempo ni velocidad por ejercicio (movilidad).
+  final bool sinRitmo;
+  final String etiquetaTrabajo;
+
   const Metodologia({
     required this.valor,
     required this.texto,
@@ -66,6 +73,9 @@ class Metodologia {
     this.rondasDefecto = 3,
     this.sinLimite = false,
     this.tipoEjercicio,
+    this.conPanel = false,
+    this.sinRitmo = false,
+    this.etiquetaTrabajo = 'Trabajo',
   });
 
   bool usa(CampoMetodologia c) => campos.contains(c);
@@ -142,7 +152,9 @@ class Metodologia {
         CampoMetodologia.descansoBloque,
         CampoMetodologia.trabajo,
         CampoMetodologia.repeticiones,
+        CampoMetodologia.peso,
       },
+      conPanel: true,
     ),
     Metodologia(
       valor: 'AMRAP',
@@ -157,7 +169,9 @@ class Metodologia {
         CampoMetodologia.tiempoLimite,
         CampoMetodologia.descansoBloque,
         CampoMetodologia.repeticiones,
+        CampoMetodologia.peso,
       },
+      conPanel: true,
     ),
     Metodologia(
       valor: 'ESTACIONES',
@@ -192,9 +206,12 @@ class Metodologia {
       icono: Icons.self_improvement_rounded,
       color: Color(0xFF059669),
       forma: FormaMetodologia.circuito,
-      ayuda: 'Rango de movimiento de las articulaciones, con posiciones sostenidas por tiempo.',
+      ayuda: 'Rango de movimiento: movilidad dinámica antes de entrenar o estiramientos sostenidos al final.',
       campos: _circuito,
-      etiquetaDescanso: 'Descanso después (s)',
+      etiquetaDescanso: 'Transición (s)',
+      etiquetaTrabajo: 'Sostener',
+      conPanel: true,
+      sinRitmo: true,
       etiquetaBloque: 'Movilidad',
       rondasDefecto: 1,
       sinLimite: true,

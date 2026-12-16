@@ -363,6 +363,7 @@ class _DetalleRutinaScreenState extends State<DetalleRutinaScreen> {
                                   width: 72,
                                   height: 72,
                                   fit: BoxFit.cover,
+                                  cacheWidth: 216,
                                   errorBuilder: (_, _, _) => _sinImagen(),
                                 ),
                         ),

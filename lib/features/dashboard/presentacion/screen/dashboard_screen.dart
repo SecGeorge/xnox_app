@@ -2,7 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:xnox_app/core/widgets/dialogo_cerrar_sesion.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:xnox_app/core/network/http_service.dart';
 import 'package:xnox_app/core/permisos/permisos.dart';
+import 'package:xnox_app/core/servicios/servicio_notificaciones.dart';
+import 'package:xnox_app/features/login/datos/repositorios/repositorio_auth_impl.dart';
+import 'package:xnox_app/features/login/datos/sedes_usuario.dart';
+import 'package:xnox_app/features/login/dominio/entidades/sucursal.dart';
+import 'package:xnox_app/features/login/presentacion/widget/hoja_elegir_sede.dart';
 import 'package:xnox_app/features/asistencia/presentacion/screen/asistencia_admin_screen.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
 import 'package:xnox_app/core/tema/controlador_marca.dart';
@@ -27,6 +33,7 @@ import 'package:xnox_app/features/miembros/presentacion/screen/miembros_screen.d
 import 'package:xnox_app/features/pagos/presentacion/screen/pagos_screen.dart';
 import 'package:xnox_app/features/publicidad/presentacion/screen/publicidad_screen.dart';
 import 'package:xnox_app/features/recomendaciones/presentacion/screen/enviar_recomendacion_screen.dart';
+import 'package:xnox_app/features/caja/presentacion/tarjeta_estado_caja.dart';
 import 'package:xnox_app/features/recomendaciones/presentacion/screen/recomendaciones_screen.dart';
 import 'package:xnox_app/features/recomendaciones/presentacion/widget/buzon_recomendaciones.dart';
 import 'package:xnox_app/features/seguimiento/presentacion/screen/seguimiento_admin_screen.dart';
@@ -45,6 +52,7 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   int _selectedIndex = 0;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _tarjetaCaja = GlobalKey<TarjetaEstadoCajaState>();
   final _dashboardController = ControladorDashboard();
   EstadisticasDashboard? _stats;
   bool _isLoading = true;
@@ -59,11 +67,62 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// Nombre de quien inició sesión, para saludarlo en el inicio.
   String _nombreUsuario = '';
 
+  /// Sedes del usuario y la activa (gimnasios multisede).
+  List<Sucursal> _sedes = const [];
+  Sucursal? _sedeActiva;
+
   @override
   void initState() {
     super.initState();
     _cargarPermisos();
     _cargarDatos();
+    _cargarSedes();
+  }
+
+  Future<void> _cargarSedes() async {
+    var sedes = await SedesUsuario.lista();
+    // Sesiones abiertas antes de que el login guardara la lista: se pide ahora.
+    if (sedes.isEmpty) {
+      final prefs = await SharedPreferences.getInstance();
+      final repo = RepositorioAuthImpl(HttpService());
+      sedes = await repo.sucursalesDelUsuario(prefs.getString('idUsuario'));
+      if (sedes.isEmpty) return;
+      await SedesUsuario.guardarLista(sedes);
+      // Si la sede guardada no es suya (el login viejo ponía la 2), se pasa a
+      // la primera que sí tiene y se recarga todo con ella.
+      final id = int.tryParse(prefs.getString('idSucursal') ?? '');
+      if (sedes.every((s) => s.id != id)) {
+        await _cambiarASede(sedes.first);
+        return;
+      }
+    }
+    final activa = await SedesUsuario.activa();
+    if (!mounted) return;
+    setState(() {
+      _sedes = sedes;
+      _sedeActiva = activa;
+    });
+  }
+
+  Future<void> _elegirSede() async {
+    final elegida = await mostrarHojaElegirSede(
+      context,
+      sedes: _sedes,
+      actual: _sedeActiva?.id,
+    );
+    if (elegida == null || elegida.id == _sedeActiva?.id) return;
+    await _cambiarASede(elegida);
+  }
+
+  /// Activa la sede y vuelve a abrir el panel para que todo se cargue con ella.
+  Future<void> _cambiarASede(Sucursal sede) async {
+    await SedesUsuario.activar(sede);
+    await ServicioNotificaciones().registrarEnBackend();
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const DashboardScreen()),
+    );
+    mostrarMensajeGlobal('Ahora trabajas en ${sede.nombre}');
   }
 
   Future<void> _cargarPermisos() async {
@@ -488,7 +547,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildHomeView() {
     return SafeArea(
       child: RefreshIndicator(
-        onRefresh: _cargarDatos,
+        onRefresh: () async {
+          _tarjetaCaja.currentState?.recargar();
+          await _cargarDatos();
+        },
         child: ListView(
           padding: const EdgeInsets.fromLTRB(
             AppEspaciado.md,
@@ -506,6 +568,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               )
             else ...[
               _buildTarjetaIngresos(),
+              if (_permisos.tieneAlguno(PermisosMovil.cajaAperturaLegado))
+                TarjetaEstadoCaja(key: _tarjetaCaja),
               ..._buildAtencion(),
               const SizedBox(height: AppEspaciado.lg),
               const TituloSeccion(
@@ -1250,6 +1314,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(height: AppEspaciado.lg),
           _grupoAjustes('Mi cuenta', [
+            if (_sedes.length > 1)
+              _ajusteFila(
+                Icons.store_mall_directory_rounded,
+                'Sede: ${_sedeActiva?.nombre ?? '—'}',
+                'Toca para cambiar de sede',
+                _elegirSede,
+              ),
             _ajusteFila(
               Icons.person_rounded,
               'Mi perfil',

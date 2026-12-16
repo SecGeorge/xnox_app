@@ -6,11 +6,16 @@ import 'package:xnox_app/core/widgets/widgets_comunes.dart';
 import 'package:xnox_app/features/ejercicios/datos/repositorio_ejercicios.dart';
 import 'package:xnox_app/features/ejercicios/dominio/entidades/ejercicio_catalogo.dart';
 import 'package:xnox_app/features/ejercicios/presentacion/widget/hoja_agregar_ejercicio.dart';
+import 'package:xnox_app/features/entrenamiento_funcional/dominio/formatos.dart';
+import 'package:xnox_app/features/entrenamiento_funcional/dominio/hiit.dart';
 import 'package:xnox_app/features/entrenamiento_funcional/dominio/metodologia.dart';
 import 'package:xnox_app/features/entrenamiento_funcional/dominio/motor_rutina.dart';
 import 'package:xnox_app/features/entrenamiento_funcional/presentacion/screen/detalle_plan_screen.dart';
 import 'package:xnox_app/features/rutinas_admin/dominio/fuente_rutina.dart';
+import 'package:xnox_app/features/rutinas_admin/dominio/formatos_admin.dart';
+import 'package:xnox_app/features/rutinas_admin/dominio/hiit_admin.dart';
 import 'package:xnox_app/features/rutinas_admin/dominio/rutina_admin.dart';
+import 'package:xnox_app/features/rutinas_admin/presentacion/widget/hoja_guia_rutinas.dart';
 import 'package:xnox_app/core/widgets/imagen_red.dart';
 
 /// Editor de rutinas, con los mismos datos y la misma forma que el del web:
@@ -132,12 +137,17 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
   List<EjercicioCatalogo> _catalogoPara(DiaAdmin b, String? grupo) {
     final regla = _regla;
     final tipo = b.metodologia.tipoEjercicio;
-    return _catalogo
+    final lista = _catalogo
         .where((x) =>
             (grupo == null || _normalizar(x.grupoMuscular ?? '') == _normalizar(grupo)) &&
             (tipo == null || x.tipo == null || x.tipo == tipo) &&
             (regla == null || regla.permite(nivel: x.nivel, tipo: x.tipo)))
         .toList();
+    if (!b.esHiit || grupo != null) return lista;
+    // En HIIT primero los ejercicios de cuerpo completo y cardio.
+    final sugeridos = Hiit.grupos.map(_normalizar).toSet();
+    int orden(EjercicioCatalogo x) => sugeridos.contains(_normalizar(x.grupoMuscular ?? '')) ? 0 : 1;
+    return lista..sort((a, c) => orden(a).compareTo(orden(c)));
   }
 
   /// Ejercicios del día que consumen su máximo (sin calentamiento ni movilidad).
@@ -169,7 +179,120 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
     final m = Metodologia.de(tipo);
     final bloque = DiaAdmin.nuevo(_dia, tipo)
       ..ejercicios.add(EjercicioAdmin(nombre: '')..completarPara(m));
-    setState(() => _insertarAlFinalDelDia(bloque));
+    setState(() {
+      _insertarAlFinalDelDia(bloque);
+      _prepararBloque(bloque);
+    });
+  }
+
+  /// Valores de partida según el tipo, el nivel de la rutina y el lugar en el día.
+  void _prepararBloque(DiaAdmin b) {
+    switch (b.tipo) {
+      case Hiit.tipo:
+        _prepararHiit(b);
+      case 'EMOM':
+        b
+          ..aplicarProtocoloEmom(Emom.porNivel(_rutina.nivel))
+          ..aplicarRpe(Emom.rpe);
+      case 'AMRAP':
+        b
+          ..aplicarProtocoloAmrap(Amrap.porNivel(_rutina.nivel))
+          ..aplicarRpe(Amrap.rpe);
+      case 'MOVILIDAD':
+        final delDia = _rutina.dias.where((d) => d.diaSemana == b.diaSemana).toList();
+        b.aplicarModoMovilidad(b.modoSegunPosicion(delDia));
+    }
+  }
+
+  /// HIIT nuevo: el protocolo del nivel de la rutina, RPE 8 y recuperación activa.
+  void _prepararHiit(DiaAdmin b) {
+    b.aplicarProtocolo(Hiit.porNivel(_rutina.nivel));
+    b.aplicarRpe(Hiit.rpe);
+    b.recuperacion ??= 'ACTIVA';
+  }
+
+  /// Calentamiento antes del HIIT y vuelta a la calma al final del día.
+  void _agregarPreparacion(DiaAdmin b) {
+    setState(() {
+      _rutina.dias.insert(_rutina.dias.indexOf(b), _vincular(calentamientoHiit(b.diaSemana)));
+      final delDia = _rutina.dias.where((d) => d.diaSemana == b.diaSemana).toList();
+      if (delDia.last.tipo != 'MOVILIDAD') {
+        _rutina.dias.insert(_rutina.dias.indexOf(delDia.last) + 1, _vincular(vueltaCalmaHiit(b.diaSemana)));
+      }
+      _version++;
+    });
+    mostrarMensaje(context, 'Calentamiento y vuelta a la calma agregados', tipo: TipoMensaje.exito);
+  }
+
+  /// Los ejercicios de la plantilla toman la foto del catálogo si existen.
+  DiaAdmin _vincular(DiaAdmin b) {
+    for (final e in b.ejercicios) {
+      final c = _catalogo.where((x) => _normalizar(x.nombre) == _normalizar(e.nombre)).firstOrNull;
+      if (c != null) {
+        e
+          ..catalogoId = c.id
+          ..imagenUrl = c.imagenUrl
+          ..videoUrl = c.videoUrl;
+      }
+    }
+    return b;
+  }
+
+  /// Series de un bloque (ej. 3 Tabatas con 1 min entre cada uno).
+  Future<void> _repetirBloque(DiaAdmin b) async {
+    final veces = TextEditingController(text: '3');
+    final descanso = TextEditingController(text: '60');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Repetir el bloque'),
+        content: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: veces,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: _decoracion(sufijo: 'veces'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                controller: descanso,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: _decoracion(sufijo: 's entre series'),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Repetir')),
+        ],
+      ),
+    );
+    final n = (int.tryParse(veces.text) ?? 0).clamp(0, 10);
+    final pausa = int.tryParse(descanso.text) ?? 0;
+    veces.dispose();
+    descanso.dispose();
+    if (ok != true || n < 2 || !mounted) return;
+    setState(() {
+      final descansoFinal = b.descansoBloqueSeg;
+      final base = (b.nombre ?? '').trim().isEmpty ? 'Serie' : b.nombre!.trim();
+      if ((b.nombre ?? '').trim().isEmpty) b.nombre = 'Serie 1';
+      var anterior = b;
+      for (var i = 2; i <= n; i++) {
+        anterior.descansoBloqueSeg = pausa > 0 ? pausa : null;
+        final copia = b.copia()
+          ..nombre = '$base $i'
+          ..descansoBloqueSeg = descansoFinal;
+        _rutina.dias.insert(_rutina.dias.indexOf(anterior) + 1, copia);
+        anterior = copia;
+      }
+      _version++;
+    });
   }
 
   /// Lo pone después del último bloque de su día (al guardar se ordena la
@@ -200,6 +323,38 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
       _insertarAlFinalDelDia(bloque);
       _dia = dia;
     });
+  }
+
+  Future<void> _elegirDia(DiaAdmin b) async {
+    final d = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColores.superficie,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (c) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Text('Mover el bloque a…', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              ),
+              for (final d in diasSemana)
+                ListTile(
+                  leading: Icon(
+                    d == b.diaSemana ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                    color: AppColores.primario,
+                  ),
+                  title: Text(d),
+                  onTap: () => Navigator.pop(c, d),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (d != null && mounted) _moverADia(b, d);
   }
 
   void _duplicarDia(String destino) {
@@ -274,8 +429,8 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
   }
 
   // ------------------------------------------------- Elegir un ejercicio
-  /// Busca en el catálogo (acotado al grupo de la fila) o deja escribir el
-  /// nombre a mano; también permite crear uno nuevo con fotos.
+  /// Busca en el catálogo por grupo muscular (se elige en la misma hoja) o
+  /// deja escribir el nombre a mano; también permite crear uno con fotos.
   Future<void> _elegirEjercicio(DiaAdmin b, EjercicioAdmin e) async {
     final grupo = _grupoDe(e);
     final elegido = await showModalBottomSheet<_Elegido>(
@@ -286,12 +441,14 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (c) => _HojaElegirEjercicio(
-        catalogo: _catalogoPara(b, grupo),
+        catalogo: _catalogoPara(b, null),
+        grupos: _grupos,
         grupo: grupo,
         inicial: e.nombre,
       ),
     );
     if (elegido == null || !mounted) return;
+    _grupoFila[e] = elegido.grupo;
     if (elegido.crearNuevo) {
       final nuevo = await mostrarHojaAgregarEjercicio(context);
       if (nuevo == null || !mounted) return;
@@ -324,9 +481,6 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
     return _grupos.where((x) => _normalizar(x) == _normalizar(g)).firstOrNull;
   }
 
-  int _cantidadEnGrupo(String g) =>
-      _catalogo.where((x) => _normalizar(x.grupoMuscular ?? '') == _normalizar(g)).length;
-
   // ----------------------------------------------------------------- UI
   @override
   Widget build(BuildContext context) {
@@ -351,6 +505,11 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
                     titulo: _esEdicion ? 'Editar rutina' : 'Nueva rutina',
                     subtitulo: widget.fuente.descripcion,
                     acciones: [
+                      IconButton(
+                        tooltip: '¿Cómo se usa cada tipo?',
+                        icon: const Icon(Icons.help_outline_rounded),
+                        onPressed: () => mostrarGuiaRutinas(context),
+                      ),
                       IconButton(
                         tooltip: 'Vista previa',
                         icon: const Icon(Icons.visibility_outlined),
@@ -437,11 +596,11 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
     );
   }
 
-  Widget _etiqueta(String texto) => Padding(
+  Widget _etiqueta(String texto, {int lineas = 1}) => Padding(
     padding: const EdgeInsets.only(bottom: 4),
     child: Text(
       texto.toUpperCase(),
-      maxLines: 1,
+      maxLines: lineas,
       overflow: TextOverflow.ellipsis,
       style: const TextStyle(
         fontSize: 10.5,
@@ -493,15 +652,14 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
     ValueChanged<String> onChanged, {
     String? sufijo,
     String? prefijo,
-    double ancho = 78,
     bool decimal = false,
   }) {
     return SizedBox(
-      width: ancho,
+      width: double.infinity,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _etiqueta(etiqueta),
+          _etiqueta(etiqueta, lineas: 2),
           TextFormField(
             key: ValueKey('${identityHashCode(dueno)}-$campo-$_version'),
             initialValue: valor == null || valor == 0 ? '' : PlanEjercicio.formatoKg(valor.toDouble()),
@@ -519,6 +677,45 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  /// Tarjetas de opción, dos por fila a todo el ancho.
+  Widget _dosColumnas(List<Widget> hijos) => LayoutBuilder(
+    builder: (_, r) {
+      final ancho = (r.maxWidth - 6) / 2;
+      return Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [for (final h in hijos) SizedBox(width: ancho, child: h)],
+      );
+    },
+  );
+
+  /// Campos en columnas del mismo ancho, alineados por abajo. Reparte las
+  /// filas parejas: 5 campos en 3 columnas quedan 3 + 2, no 4 + 1.
+  Widget _grilla(List<Widget> campos, {int columnas = 4}) {
+    if (campos.isEmpty) return const SizedBox.shrink();
+    final filas = (campos.length / columnas).ceil();
+    final porFila = (campos.length / filas).ceil();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var f = 0; f < filas; f++) ...[
+          if (f > 0) const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (var k = 0; k < porFila; k++) ...[
+                if (k > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: f * porFila + k < campos.length ? campos[f * porFila + k] : const SizedBox.shrink(),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ],
     );
   }
 
@@ -818,31 +1015,37 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
         ),
         child: Column(
           children: [
-            Text(
-              d.substring(0, 3),
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: colorTexto),
+            FittedBox(
+              child: Text(
+                d.substring(0, 3),
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: colorTexto),
+              ),
             ),
             const SizedBox(height: 3),
             SizedBox(
               height: 14,
               child: vacio
                   ? Icon(Icons.bedtime_outlined, size: 12, color: colorTexto.withValues(alpha: 0.6))
-                  : Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        for (final b in bloques.take(3))
-                          Icon(
-                            b.metodologia.icono,
-                            size: 12,
-                            color: activo ? AppColores.sobreRelleno : b.metodologia.color,
-                          ),
-                      ],
+                  : FittedBox(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final b in bloques.take(3))
+                            Icon(
+                              b.metodologia.icono,
+                              size: 12,
+                              color: activo ? AppColores.sobreRelleno : b.metodologia.color,
+                            ),
+                        ],
+                      ),
                     ),
             ),
             const SizedBox(height: 2),
-            Text(
-              vacio ? 'Desc.' : _corto(duracion),
-              style: TextStyle(fontSize: 10.5, color: colorTexto.withValues(alpha: 0.85)),
+            FittedBox(
+              child: Text(
+                vacio ? 'Desc.' : _corto(duracion),
+                style: TextStyle(fontSize: 10.5, color: colorTexto.withValues(alpha: 0.85)),
+              ),
             ),
           ],
         ),
@@ -876,16 +1079,19 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
                 // Número del bloque en el día y su duración.
                 Row(
                   children: [
-                    Text(
-                      'BLOQUE ${i + 1}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.6,
-                        color: m.color,
+                    Expanded(
+                      child: Text(
+                        'BLOQUE ${i + 1} · ${b.diaSemana.toUpperCase()}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.6,
+                          color: m.color,
+                        ),
                       ),
                     ),
-                    const Spacer(),
                     Icon(Icons.timer_outlined, size: 14, color: AppColores.primario),
                     const SizedBox(width: 3),
                     Text(
@@ -898,16 +1104,6 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
                 // Metodología y acciones.
                 Row(
                   children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: m.color.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(m.icono, size: 18, color: m.color),
-                    ),
-                    const SizedBox(width: 8),
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         key: ValueKey('${identityHashCode(b)}-tipo-$_version'),
@@ -937,6 +1133,7 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
                           if (t == null) return;
                           setState(() {
                             b.cambiarTipo(t);
+                            _prepararBloque(b);
                             _version++;
                           });
                         },
@@ -950,6 +1147,8 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
                             _moverBloque(b, -1);
                           case 'bajar':
                             _moverBloque(b, 1);
+                          case 'mover':
+                            _elegirDia(b);
                           case 'duplicar':
                             setState(() {
                               final c = b.copia()..nombre = b.nombre == null ? null : '${b.nombre} (copia)';
@@ -957,11 +1156,15 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
                             });
                           case 'quitar':
                             setState(() => _rutina.dias.remove(b));
+                          case 'ayuda':
+                            mostrarGuiaRutinas(context, tipo: b.tipo);
                         }
                       },
                       itemBuilder: (_) => [
                         if (i > 0) const PopupMenuItem(value: 'subir', child: Text('Subir bloque')),
                         if (!ultimo) const PopupMenuItem(value: 'bajar', child: Text('Bajar bloque')),
+                        PopupMenuItem(value: 'ayuda', child: Text('¿Cómo se usa ${m.texto}?')),
+                        const PopupMenuItem(value: 'mover', child: Text('Mover a otro día')),
                         const PopupMenuItem(value: 'duplicar', child: Text('Duplicar bloque')),
                         const PopupMenuItem(
                           value: 'quitar',
@@ -972,63 +1175,54 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                // Nombre y día del bloque.
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        key: ValueKey('${identityHashCode(b)}-nombre'),
-                        initialValue: b.nombre ?? '',
-                        textCapitalization: TextCapitalization.sentences,
-                        decoration: _decoracion(
-                          hint: MotorRutina.nombreBloque(DiaAdmin.nuevo(b.diaSemana, b.tipo).plan, i),
-                          icono: Icons.edit_outlined,
-                        ),
-                        onChanged: (v) => b.nombre = v.trim().isEmpty ? null : v.trim(),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      width: 128,
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey('${identityHashCode(b)}-dia-${b.diaSemana}'),
-                        initialValue: b.diaSemana,
-                        isExpanded: true,
-                        decoration: _decoracion(icono: Icons.calendar_today_outlined),
-                        items: [
-                          for (final d in diasSemana) DropdownMenuItem(value: d, child: Text(d)),
-                        ],
-                        onChanged: (d) {
-                          if (d != null) _moverADia(b, d);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                // Reglas de la metodología.
-                if (!m.esSeries || !ultimo) ...[
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    children: [
-                      if (m.usa(CampoMetodologia.rondas))
-                        _numero(b, 'rondas', m.etiquetaRondas, b.rondas, (v) => b.rondas = _ent(v) ?? 1, ancho: 96),
-                      if (m.usa(CampoMetodologia.descansoRonda))
-                        _numero(b, 'dr', 'Desc. entre rondas', b.descansoRondaSeg,
-                            (v) => b.descansoRondaSeg = _ent(v), sufijo: 's', ancho: 120),
-                      if (m.usa(CampoMetodologia.tiempoLimite))
-                        _numero(b, 'tl', 'Tiempo límite', b.tiempoLimiteSeg == null ? null : b.tiempoLimiteSeg! ~/ 60,
-                            (v) => b.tiempoLimiteSeg = _ent(v) == null ? null : _ent(v)! * 60, sufijo: 'min', ancho: 110),
-                      if (m.usa(CampoMetodologia.intervalo))
-                        _numero(b, 'int', 'Intervalo', b.intervaloSeg, (v) => b.intervaloSeg = _ent(v), sufijo: 's', ancho: 96),
-                      if (!ultimo)
-                        _numero(b, 'db', 'Desc. al terminar', b.descansoBloqueSeg,
-                            (v) => b.descansoBloqueSeg = _ent(v), sufijo: 's', ancho: 120),
-                    ],
+                // Nombre del bloque (opcional).
+                TextFormField(
+                  key: ValueKey('${identityHashCode(b)}-nombre'),
+                  initialValue: b.nombre ?? '',
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: _decoracion(
+                    hint: 'Nombre (opcional): ${MotorRutina.nombreBloque(DiaAdmin.nuevo(b.diaSemana, b.tipo).plan, i)}',
+                    icono: Icons.edit_outlined,
                   ),
+                  onChanged: (v) => b.nombre = v.trim().isEmpty ? null : v.trim(),
+                ),
+                // HIIT: protocolo e intervalo único del bloque.
+                if (b.esHiit) ...[
+                  const SizedBox(height: 10),
+                  _panelHiit(b, ultimo),
                 ],
-                if (m.usa(CampoMetodologia.trabajo)) ...[
+                // Reglas de la metodología.
+                if (b.tipo == 'EMOM') ...[
+                  const SizedBox(height: 10),
+                  _panelEmom(b, ultimo),
+                ],
+                if (b.tipo == 'AMRAP') ...[
+                  const SizedBox(height: 10),
+                  _panelAmrap(b, ultimo),
+                ],
+                if (b.tipo == 'MOVILIDAD') ...[
+                  const SizedBox(height: 10),
+                  _panelMovilidad(b, ultimo),
+                ],
+                if ((!m.esSeries || !ultimo) && !b.esHiit && !m.conPanel) ...[
+                  const SizedBox(height: 10),
+                  _grilla(columnas: 3, [
+                    if (m.usa(CampoMetodologia.rondas))
+                      _numero(b, 'rondas', m.etiquetaRondas, b.rondas, (v) => b.rondas = _ent(v) ?? 1),
+                    if (m.usa(CampoMetodologia.descansoRonda))
+                      _numero(b, 'dr', 'Descanso entre rondas', b.descansoRondaSeg,
+                          (v) => b.descansoRondaSeg = _ent(v), sufijo: 's'),
+                    if (m.usa(CampoMetodologia.tiempoLimite))
+                      _numero(b, 'tl', 'Tiempo límite', b.tiempoLimiteSeg == null ? null : b.tiempoLimiteSeg! ~/ 60,
+                          (v) => b.tiempoLimiteSeg = _ent(v) == null ? null : _ent(v)! * 60, sufijo: 'min'),
+                    if (m.usa(CampoMetodologia.intervalo))
+                      _numero(b, 'int', 'Intervalo', b.intervaloSeg, (v) => b.intervaloSeg = _ent(v), sufijo: 's'),
+                    if (!ultimo)
+                      _numero(b, 'db', 'Descanso al terminar el bloque', b.descansoBloqueSeg,
+                          (v) => b.descansoBloqueSeg = _ent(v), sufijo: 's'),
+                  ]),
+                ],
+                if (m.usa(CampoMetodologia.trabajo) && !b.esHiit && !m.conPanel) ...[
                   const SizedBox(height: 10),
                   _aplicarATodosBarra(b),
                 ],
@@ -1050,13 +1244,558 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
                     side: BorderSide(color: AppColores.borde, width: 1.5),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  onPressed: () => setState(() => b.ejercicios.add(EjercicioAdmin(nombre: '')..completarPara(m))),
+                  onPressed: () => setState(() {
+                    final nuevo = EjercicioAdmin(nombre: '')..completarPara(m);
+                    if (b.esHiit) {
+                      // Entra con el mismo intervalo y esfuerzo que el resto del bloque.
+                      final i = b.intervaloHiit;
+                      // Si las vueltas siguen siendo las del protocolo, se reajustan
+                      // para conservar sus intervalos (Tabata = 8 con 1 o 2 ejercicios).
+                      final protocolo = Hiit.protocolo(b.protocoloHiit);
+                      final delProtocolo = protocolo != null && b.rondas == b.vueltasPara(protocolo.intervalos);
+                      b.ejercicios.add(nuevo);
+                      if (delProtocolo) {
+                        final v = (protocolo.intervalos / b.ejercicios.length).round();
+                        b.rondas = v < 1 ? 1 : v;
+                        _version++;
+                      }
+                      b.aplicarIntervalo(i.trabajo > 0 ? i.trabajo : nuevo.trabajoSeg, i.recuperacion > 0 ? i.recuperacion : nuevo.descansoSeg);
+                      nuevo.rpe = i.rpe;
+                    } else {
+                      // Igual que el resto del bloque: esfuerzo y, en movilidad, el modo.
+                      final primero = b.ejercicios.firstOrNull;
+                      if (primero != null && !m.esSeries) {
+                        nuevo.rpe = primero.rpe;
+                        if (b.tipo == 'MOVILIDAD') {
+                          nuevo
+                            ..trabajoSeg = primero.trabajoSeg
+                            ..repeticiones = primero.repeticiones
+                            ..descansoSeg = primero.descansoSeg
+                            ..porLado = primero.porLado;
+                        }
+                      }
+                      b.ejercicios.add(nuevo);
+                    }
+                  }),
                   icon: const Icon(Icons.add_rounded, size: 18),
                   label: Text('Agregar ${m.etiquetaEjercicio.toLowerCase()}'),
                 ),
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------- Paneles de EMOM, AMRAP, Movilidad
+  Widget _panel(DiaAdmin b, List<Widget> hijos) => Container(
+    padding: const EdgeInsets.all(10),
+    decoration: BoxDecoration(
+      color: b.metodologia.color.withValues(alpha: 0.05),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: b.metodologia.color.withValues(alpha: 0.2)),
+    ),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: hijos),
+  );
+
+  /// Tarjetas para elegir protocolo o modo, con la explicación del elegido.
+  List<Widget> _opciones(
+    DiaAdmin b,
+    String titulo,
+    List<({String valor, String texto, String dato, String pie, String ayuda})> opciones,
+    String? actual,
+    void Function(String valor) elegir,
+  ) {
+    final color = b.metodologia.color;
+    final elegida = opciones.where((o) => o.valor == actual).firstOrNull;
+    return [
+      _etiqueta(titulo),
+      _dosColumnas([
+          for (final o in [...opciones, (valor: '', texto: 'Personalizado', dato: 'tus tiempos', pie: '', ayuda: '')])
+            GestureDetector(
+              onTap: o.valor.isEmpty
+                  ? null
+                  : () => setState(() {
+                        elegir(o.valor);
+                        _version++;
+                      }),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
+                decoration: BoxDecoration(
+                  color: AppColores.superficie,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: (o.valor.isEmpty ? actual == null : o.valor == actual) ? color : AppColores.borde,
+                    width: (o.valor.isEmpty ? actual == null : o.valor == actual) ? 1.6 : 1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(o.texto, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColores.primario)),
+                    Text(o.dato, style: const TextStyle(fontSize: 11, color: AppColores.textoSecundario)),
+                    if (o.pie.isNotEmpty)
+                      Text(o.pie, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color)),
+                  ],
+                ),
+              ),
+            ),
+      ]),
+      if (elegida != null) ...[
+        const SizedBox(height: 6),
+        Text(elegida.ayuda, style: const TextStyle(fontSize: 12, color: AppColores.textoSecundario)),
+      ],
+    ];
+  }
+
+  /// Esfuerzo del bloque: se aplica a todos sus ejercicios.
+  Widget _rpeBloque(DiaAdmin b) => SizedBox(
+    width: double.infinity,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _etiqueta('Esfuerzo (RPE)'),
+        DropdownButtonFormField<int?>(
+          key: ValueKey('${identityHashCode(b)}-rpeb-$_version'),
+          initialValue: b.ejercicios.firstOrNull?.rpe,
+          isExpanded: true,
+          decoration: _decoracion(),
+          hint: const Text('—'),
+          items: [
+            const DropdownMenuItem<int?>(value: null, child: Text('—')),
+            for (final banda in Rpe.bandas)
+              for (var v = banda.desde; v <= banda.hasta; v++)
+                DropdownMenuItem<int?>(value: v, child: Text('$v · ${banda.texto}', overflow: TextOverflow.ellipsis)),
+          ],
+          onChanged: (v) => setState(() => b.aplicarRpe(v)),
+        ),
+      ],
+    ),
+  );
+
+  List<Widget> _resumenYAvisos(String resumen, String? nota, List<String> avisos) => [
+    const SizedBox(height: 10),
+    Text(resumen, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColores.primario)),
+    if (nota != null) ...[
+      const SizedBox(height: 4),
+      Text(nota, style: const TextStyle(fontSize: 11.5, color: AppColores.textoSecundario)),
+    ],
+    for (final a in avisos)
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.warning_amber_rounded, size: 15, color: AppColores.advertencia),
+            const SizedBox(width: 5),
+            Expanded(child: Text(a, style: const TextStyle(fontSize: 12))),
+          ],
+        ),
+      ),
+  ];
+
+  static const _coloresEmom = [
+    Color(0xFF7C3AED), Color(0xFF0369A1), Color(0xFF0F766E), Color(0xFFEA580C),
+    Color(0xFFBE123C), Color(0xFF4F46E5), Color(0xFF65A30D), Color(0xFFB45309),
+  ];
+
+  Widget _panelEmom(DiaAdmin b, bool ultimo) {
+    final intervalos = b.intervalosEmom;
+    final ejs = b.ejercicios.where((e) => e.nombre.trim().isNotEmpty).toList();
+    final filas = ejs.isNotEmpty ? ejs : b.ejercicios;
+    final n = filas.length;
+    final parejo = b.tiempoParejoEmom;
+    return _panel(b, [
+      ..._opciones(
+        b,
+        'Protocolo',
+        [
+          for (final p in Emom.protocolos)
+            (valor: p.valor, texto: p.texto, dato: 'cada ${p.intervalo} s · ${p.minutos} min',
+              pie: nivelesRutina[p.nivel] ?? '', ayuda: p.ayuda),
+        ],
+        b.protocoloEmom,
+        (v) => b.aplicarProtocoloEmom(Emom.protocolos.firstWhere((p) => p.valor == v)),
+      ),
+      const SizedBox(height: 10),
+      _grilla(columnas: 3, [
+        _numero(b, 'int', 'Intervalo', b.intervaloSeg, (v) => b.intervaloSeg = _ent(v), sufijo: 's'),
+        _numero(b, 'tl', 'Tiempo total', b.tiempoLimiteSeg == null ? null : b.tiempoLimiteSeg! ~/ 60,
+            (v) => b.tiempoLimiteSeg = _ent(v) == null ? null : _ent(v)! * 60, sufijo: 'min'),
+        if (!ultimo)
+          _numero(b, 'db', 'Descanso al terminar', b.descansoBloqueSeg, (v) => b.descansoBloqueSeg = _ent(v),
+              sufijo: 's'),
+      ]),
+      const SizedBox(height: 10),
+      _rpeBloque(b),
+      ..._resumenYAvisos(
+        '$intervalos intervalos de ${b.intervaloEmom} s · ${formatoDuracion(intervalos * b.intervaloEmom)}'
+        '${n > 0 ? ' · cada ejercicio ${intervalos ~/ n} veces' : ''}',
+        'Al inicio de cada intervalo se hace la tarea; lo que sobra es el descanso.',
+        b.avisosEmom,
+      ),
+      if (n > 0 && intervalos > 0) ...[
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 4,
+          runSpacing: 4,
+          children: [
+            for (var k = 0; k < (intervalos > 30 ? 30 : intervalos); k++)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: _coloresEmom[(k % n) % _coloresEmom.length].withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  '${k + 1} ${String.fromCharCode(65 + (k % n) % 26)}',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _coloresEmom[(k % n) % _coloresEmom.length]),
+                ),
+              ),
+          ],
+        ),
+      ],
+      if (parejo != null)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => setState(() {
+              b.tiempoLimiteSeg = parejo;
+              _version++;
+            }),
+            child: Text('Usar ${formatoDuracion(parejo)} para que todos se repitan igual'),
+          ),
+        ),
+    ]);
+  }
+
+  Widget _estimacionEmom(DiaAdmin b, EjercicioAdmin e) {
+    final est = b.estimacionEmom(e);
+    final (fondo, texto) = switch (est.estado) {
+      'sin_descanso' => (AppColores.error, AppColores.error),
+      'ok' => (AppColores.exito, AppColores.exito),
+      _ => (AppColores.advertencia, AppColores.advertencia),
+    };
+    final mensaje = est.estado == 'sin_dato'
+        ? 'Indica repeticiones o tiempo para estimar el descanso'
+        : '≈ ${est.trabajo} s de trabajo · ${est.descanso} s de descanso'
+              '${est.estado == 'sin_descanso' ? ' · casi sin descanso' : est.estado == 'corto' ? ' · muy corto' : ''}';
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
+      decoration: BoxDecoration(color: fondo.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8)),
+      child: Row(
+        children: [
+          Expanded(child: Text(mensaje, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: texto))),
+          if (est.estado != 'ok' && est.estado != 'sin_dato' && e.repeticiones > 0)
+            TextButton(
+              onPressed: () => setState(() {
+                e.repeticiones = b.repsSugeridasEmom(e);
+                _version++;
+              }),
+              child: Text('Usar ${b.repsSugeridasEmom(e)} reps'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _panelAmrap(DiaAdmin b, bool ultimo) {
+    final ronda = b.rondaAmrap;
+    return _panel(b, [
+      ..._opciones(
+        b,
+        'Protocolo',
+        [
+          for (final p in Amrap.protocolos)
+            (valor: p.valor, texto: p.texto, dato: formatoDuracion(p.segundos), pie: nivelesRutina[p.nivel] ?? '',
+              ayuda: p.ayuda),
+        ],
+        b.protocoloAmrap,
+        (v) => b.aplicarProtocoloAmrap(Amrap.protocolos.firstWhere((p) => p.valor == v)),
+      ),
+      const SizedBox(height: 10),
+      _grilla(columnas: 2, [
+        _numero(b, 'tl', 'Tiempo límite', b.tiempoLimiteSeg == null ? null : b.tiempoLimiteSeg! ~/ 60,
+            (v) => b.tiempoLimiteSeg = _ent(v) == null ? null : _ent(v)! * 60, sufijo: 'min'),
+        if (!ultimo)
+          _numero(b, 'db', 'Descanso al terminar', b.descansoBloqueSeg, (v) => b.descansoBloqueSeg = _ent(v),
+              sufijo: 's'),
+      ]),
+      const SizedBox(height: 10),
+      _rpeBloque(b),
+      ..._resumenYAvisos(
+        '${formatoDuracion(b.tiempoLimiteSeg ?? 0)} de tiempo límite'
+        '${ronda > 0 ? ' · una ronda ≈ ${formatoDuracion(ronda)} · ≈ ${b.rondasAmrap} rondas' : ''}',
+        'Se repite la secuencia todas las veces posibles. El resultado se anota como rondas completas más las '
+            'repeticiones de la ronda incompleta.',
+        b.avisosAmrap,
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () => _repetirBloque(b),
+          icon: const Icon(Icons.repeat_rounded, size: 18),
+          label: const Text('Repetir el bloque (series)'),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _panelMovilidad(DiaAdmin b, bool ultimo) {
+    final ejs = b.ejercicios.where((e) => e.nombre.trim().isNotEmpty).toList();
+    final porLado = ejs.where((e) => e.porLado).length;
+    return _panel(b, [
+      ..._opciones(
+        b,
+        'Modo',
+        [
+          for (final m in Movilidad.modos)
+            (valor: m.valor, texto: m.texto, dato: m.trabajo != null ? 'sostener ${m.trabajo} s' : '${m.reps} por lado',
+              pie: m.cuando, ayuda: m.ayuda),
+        ],
+        b.modoMovilidad,
+        (v) => b.aplicarModoMovilidad(Movilidad.modo(v)!),
+      ),
+      const SizedBox(height: 10),
+      _grilla(columnas: 3, [
+        _numero(b, 'rondas', 'Vueltas', b.rondas, (v) => b.rondas = _ent(v) ?? 1),
+        _numero(b, 'dr', 'Descanso entre vueltas', b.descansoRondaSeg, (v) => b.descansoRondaSeg = _ent(v),
+            sufijo: 's'),
+        if (!ultimo)
+          _numero(b, 'db', 'Descanso al terminar', b.descansoBloqueSeg, (v) => b.descansoBloqueSeg = _ent(v),
+              sufijo: 's'),
+      ]),
+      const SizedBox(height: 10),
+      _rpeBloque(b),
+      ..._resumenYAvisos(
+        '${ejs.length} ejercicios · ${b.rondas} ${b.rondas == 1 ? 'vuelta' : 'vueltas'}'
+        '${porLado > 0 ? ' · $porLado por lado (cuentan doble)' : ''}'
+        ' · ${formatoDuracion(MotorRutina.duracionBloque(b.plan))}',
+        null,
+        b.avisosMovilidad(_bloquesDelDia),
+      ),
+    ]);
+  }
+
+  /// Reglas del bloque HIIT: protocolo, intervalo único, intensidad,
+  /// recuperación, resumen y avisos. Igual que PanelHiit.vue del web.
+  Widget _panelHiit(DiaAdmin b, bool ultimo) {
+    final i = b.intervaloHiit;
+    final protocolo = Hiit.protocolo(b.protocoloHiit);
+    final intervalos = b.intervalosHiit;
+    final delDia = _bloquesDelDia;
+    final avisos = b.avisosHiit(delDia, _rutina.nivel);
+    final vueltas = protocolo == null || intervalos == protocolo.intervalos ? null : b.vueltasPara(protocolo.intervalos);
+    final color = b.metodologia.color;
+    Widget chip(String titulo, String dato, bool activo, VoidCallback onTap, {String? nivel}) => GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
+        decoration: BoxDecoration(
+          color: AppColores.superficie,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: activo ? color : AppColores.borde, width: activo ? 1.6 : 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColores.primario)),
+            Text(dato, style: const TextStyle(fontSize: 11, color: AppColores.textoSecundario)),
+            if (nivel != null)
+              Text(nivelesRutina[nivel] ?? nivel,
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color)),
+          ],
+        ),
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _etiqueta('Protocolo'),
+          _dosColumnas([
+              for (final p in Hiit.protocolos)
+                chip(p.texto, '${p.trabajo}/${p.recuperacion} s · ${p.intervalos}×', protocolo?.valor == p.valor,
+                    () => setState(() {
+                          b.aplicarProtocolo(p);
+                          _version++;
+                        }),
+                    nivel: p.nivel),
+              chip('Personalizado', 'tus tiempos', protocolo == null, () {}),
+          ]),
+          if (protocolo != null) ...[
+            const SizedBox(height: 6),
+            Text(protocolo.ayuda, style: const TextStyle(fontSize: 12, color: AppColores.textoSecundario)),
+          ],
+          const SizedBox(height: 10),
+          _grilla(columnas: 3, [
+            _numero(b, 'ht', 'Trabajo', i.trabajo, (v) => b.aplicarIntervalo(_ent(v), b.intervaloHiit.recuperacion),
+                sufijo: 's'),
+            _numero(b, 'hr', 'Recuperación', i.recuperacion, (v) => b.aplicarIntervalo(b.intervaloHiit.trabajo, _ent(v)),
+                sufijo: 's'),
+            _numero(b, 'rondas', 'Vueltas', b.rondas, (v) => b.rondas = _ent(v) ?? 1),
+            if (!ultimo)
+              _numero(b, 'db', 'Descanso al terminar', b.descansoBloqueSeg, (v) => b.descansoBloqueSeg = _ent(v),
+                  sufijo: 's'),
+          ]),
+          const SizedBox(height: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _etiqueta('Tipo de recuperación'),
+                    Row(
+                      children: [
+                        for (final r in Hiit.recuperaciones.entries) ...[
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => setState(() => b.recuperacion = b.recuperacion == r.key ? null : r.key),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: b.recuperacion == r.key ? AppColores.superficie : AppColores.fondo,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: b.recuperacion == r.key ? AppColores.primario : Colors.transparent),
+                                ),
+                                child: Text(r.value,
+                                    style: TextStyle(fontWeight: FontWeight.w700, color: AppColores.primario, fontSize: 13)),
+                              ),
+                            ),
+                          ),
+                          if (r.key == 'ACTIVA') const SizedBox(width: 6),
+                        ],
+                      ],
+                    ),
+                  ],
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _etiqueta('Esfuerzo (RPE)'),
+                    DropdownButtonFormField<int?>(
+                      key: ValueKey('${identityHashCode(b)}-hrpe-$_version'),
+                      initialValue: i.rpe,
+                      isExpanded: true,
+                      decoration: _decoracion(),
+                      hint: const Text('—'),
+                      items: [
+                        const DropdownMenuItem<int?>(value: null, child: Text('—')),
+                        for (final banda in Rpe.bandas)
+                          for (var v = banda.desde; v <= banda.hasta; v++)
+                            DropdownMenuItem<int?>(
+                              value: v,
+                              child: Text('$v · ${banda.texto}', overflow: TextOverflow.ellipsis),
+                            ),
+                      ],
+                      onChanged: (v) => setState(() => b.aplicarRpe(v)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (b.recuperacion != null) ...[
+            const SizedBox(height: 4),
+            Text(Hiit.ayudaRecuperacion[b.recuperacion] ?? '',
+                style: const TextStyle(fontSize: 11.5, color: AppColores.textoSecundario)),
+          ],
+          const SizedBox(height: 10),
+          Text(
+            '$intervalos intervalos · ${i.trabajo} s / ${i.recuperacion} s · relación ${Hiit.relacion(i.trabajo, i.recuperacion)}'
+            ' · ${formatoDuracion(b.trabajoDuroHiit)} de trabajo duro',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColores.primario),
+          ),
+          if (intervalos > 0) ...[
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 10,
+              child: Row(
+                children: [
+                  for (var k = 0; k < (intervalos > 16 ? 16 : intervalos); k++) ...[
+                    Expanded(
+                      flex: i.trabajo > 0 ? i.trabajo : 1,
+                      child: Container(decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
+                    ),
+                    if (i.recuperacion > 0 && k < intervalos - 1)
+                      Expanded(
+                        flex: i.recuperacion,
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 1),
+                          decoration: BoxDecoration(color: AppColores.borde, borderRadius: BorderRadius.circular(2)),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+          if (vueltas != null && vueltas != b.rondas)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => setState(() {
+                  b.rondas = vueltas;
+                  _version++;
+                }),
+                child: Text('${protocolo!.texto} son ${protocolo.intervalos} intervalos: usar $vueltas vueltas'),
+              ),
+            ),
+          if (!b.tieneCalentamiento(delDia)) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+              decoration: BoxDecoration(
+                color: AppColores.advertencia.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text('Un HIIT siempre va con calentamiento antes y vuelta a la calma después.',
+                        style: TextStyle(fontSize: 12)),
+                  ),
+                  TextButton(onPressed: () => _agregarPreparacion(b), child: const Text('Agregarlos')),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => _repetirBloque(b),
+              icon: const Icon(Icons.repeat_rounded, size: 18),
+              label: const Text('Repetir el bloque (series)'),
+            ),
+          ),
+          for (final a in avisos)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.warning_amber_rounded, size: 15, color: AppColores.advertencia),
+                  const SizedBox(width: 5),
+                  Expanded(child: Text(a, style: const TextStyle(fontSize: 12))),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -1071,17 +1810,23 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
         color: AppColores.fondo,
         borderRadius: BorderRadius.circular(10),
       ),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.end,
-        spacing: 8,
-        runSpacing: 6,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _numero(b, 'rt', 'Trabajo', trabajo, (v) => _rapido[b] = (_ent(v) ?? 0, descanso), sufijo: 's', ancho: 84),
-          if (b.metodologia.usa(CampoMetodologia.descanso))
-            _numero(b, 'rd', 'Descanso', descanso, (v) => _rapido[b] = (trabajo, _ent(v) ?? 0), sufijo: 's', ancho: 84),
-          FilledButton.icon(
+          const Text(
+            'Mismo tiempo para todos los ejercicios',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          _grilla(columnas: 2, [
+            _numero(b, 'rt', 'Trabajo', trabajo, (v) => _rapido[b] = (_ent(v) ?? 0, descanso), sufijo: 's'),
+            if (b.metodologia.usa(CampoMetodologia.descanso))
+              _numero(b, 'rd', 'Descanso', descanso, (v) => _rapido[b] = (trabajo, _ent(v) ?? 0), sufijo: 's'),
+          ]),
+          const SizedBox(height: 8),
+          FilledButton.tonalIcon(
             style: FilledButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
             onPressed: () => _aplicarATodos(b),
@@ -1094,72 +1839,136 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
   }
 
   // -------------------------------------------------------------- Ejercicio
+  /// Ejercicios con los detalles a la vista (tempo, velocidad, lado, RPE, notas).
+  final _detallesAbiertos = Set<EjercicioAdmin>.identity();
+
+  /// "Tempo 2-1 · Lento · RPE 6": lo que ya tienen los detalles plegados.
+  String _resumenDetalles(DiaAdmin b, EjercicioAdmin e) {
+    final m = b.metodologia;
+    final partes = <String>[
+      if (!b.esHiit && m.usa(CampoMetodologia.repeticiones) && !m.sinRitmo &&
+          ((e.tempoBajadaSeg ?? 0) > 0 || (e.tempoSubidaSeg ?? 0) > 0))
+        'Tempo ${e.tempoBajadaSeg ?? 0}-${e.tempoSubidaSeg ?? 0}',
+      if (!b.esHiit && !m.sinRitmo && e.velocidad != null) Velocidad.texto(e.velocidad),
+      if (!b.esHiit && e.porLado) 'Por lado',
+      if (!b.esHiit && e.rpe != null) 'RPE ${e.rpe}',
+      if ((e.observaciones ?? '').isNotEmpty) 'Con nota',
+    ];
+    if (partes.isNotEmpty) return partes.join(' · ');
+    return b.esHiit ? 'Agregar una nota' : 'Más detalles: tempo, esfuerzo, notas';
+  }
+
   Widget _filaEjercicio(DiaAdmin b, int k) {
     final m = b.metodologia;
     final e = b.ejercicios[k];
     final grupo = _grupoDe(e);
     final ultimoDelCircuito = !m.esSeries && k == b.ejercicios.length - 1 && (b.descansoRondaSeg ?? 0) > 0;
+    final abierto = _detallesAbiertos.contains(e);
+    final vacio = e.nombre.trim().isEmpty;
+
+    final principales = <Widget>[
+      if (!b.esHiit) ...[
+        if (m.usa(CampoMetodologia.series))
+          _numero(e, 'series', 'Series', e.series, (v) => e.series = _ent(v) ?? 0),
+        if (m.usa(CampoMetodologia.trabajo))
+          _numero(e, 'trabajo', m.etiquetaTrabajo, e.trabajoSeg, (v) => e.trabajoSeg = _ent(v), sufijo: 's'),
+        if (m.usa(CampoMetodologia.repeticiones))
+          _numero(e, 'reps', 'Reps', e.repeticiones, (v) => e.repeticiones = _ent(v) ?? 0),
+        if (m.usa(CampoMetodologia.peso))
+          _numero(e, 'peso', 'Peso', e.pesoKg, (v) {
+            final p = double.tryParse(v);
+            e.pesoKg = p == null || p <= 0 ? null : p;
+          }, sufijo: 'kg', decimal: true),
+        if (m.usa(CampoMetodologia.descanso))
+          Opacity(
+            opacity: ultimoDelCircuito ? 0.45 : 1,
+            child: _numero(
+              e,
+              'descanso',
+              // La unidad ya va como sufijo: "Descanso entre series (s)" -> "Descanso".
+              m.etiquetaDescanso.replaceAll(RegExp(r'\s*\(s(eg)?\)'), '').replaceAll(' entre series', ''),
+              e.descansoSeg,
+              (v) => e.descansoSeg = _ent(v),
+              sufijo: 's',
+            ),
+          ),
+      ],
+    ];
+
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.fromLTRB(10, 8, 2, 8),
       decoration: BoxDecoration(
         color: AppColores.fondo.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColores.borde),
+        border: Border.all(color: vacio ? m.color.withValues(alpha: 0.5) : AppColores.borde),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Qué ejercicio es: se toca para buscarlo o cambiarlo.
           Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              SizedBox(
-                width: 18,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    '${k + 1}',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontWeight: FontWeight.w800, color: m.color),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              _miniatura(e.imagenUrl),
-              const SizedBox(width: 8),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _etiqueta('Grupo muscular'),
-                    DropdownButtonFormField<String?>(
-                      key: ValueKey('${identityHashCode(e)}-grupo-${grupo ?? ''}-${_grupos.length}'),
-                      initialValue: _grupos.contains(grupo) ? grupo : null,
-                      isExpanded: true,
-                      decoration: _decoracion(),
-                      hint: const Text('Todos', style: TextStyle(fontSize: 14)),
-                      items: [
-                        const DropdownMenuItem<String?>(value: null, child: Text('Todos')),
-                        for (final g in _grupos)
-                          DropdownMenuItem<String?>(
-                            value: g,
-                            child: Row(
-                              children: [
-                                Expanded(child: Text(g, overflow: TextOverflow.ellipsis)),
-                                Text(
-                                  '${_cantidadEnGrupo(g)}',
-                                  style: const TextStyle(fontSize: 11, color: AppColores.textoSecundario),
+                child: InkWell(
+                  onTap: () => _elegirEjercicio(b, e),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            _miniatura(e.imagenUrl),
+                            Positioned(
+                              left: -5,
+                              top: -5,
+                              child: Container(
+                                width: 20,
+                                height: 20,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(color: m.color, shape: BoxShape.circle),
+                                child: Text(
+                                  '${k + 1}',
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white),
                                 ),
-                              ],
+                              ),
                             ),
+                          ],
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                vacio ? 'Elegir ${m.etiquetaEjercicio.toLowerCase()}' : e.nombre,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  height: 1.2,
+                                  fontWeight: FontWeight.w700,
+                                  color: vacio ? m.color : AppColores.textoPrincipal,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                vacio
+                                    ? 'Toca para buscarlo'
+                                    : '${grupo ?? 'Sin grupo'} · toca para cambiar',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12, color: AppColores.textoSecundario),
+                              ),
+                            ],
                           ),
+                        ),
+                        Icon(vacio ? Icons.search_rounded : Icons.swap_horiz_rounded,
+                            size: 18, color: AppColores.textoSecundario),
                       ],
-                      selectedItemBuilder: (_) => [
-                        const Text('Todos'),
-                        for (final g in _grupos) Text(g, overflow: TextOverflow.ellipsis),
-                      ],
-                      onChanged: (g) => setState(() => _grupoFila[e] = g),
                     ),
-                  ],
+                  ),
                 ),
               ),
               PopupMenuButton<String>(
@@ -1185,159 +1994,156 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          _etiqueta(m.etiquetaEjercicio),
+          if (principales.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: _grilla(principales, columnas: 4),
+            ),
+          ],
+          // EMOM: cuánto ocupa la tarea del intervalo y cuánto descanso deja.
+          if (b.tipo == 'EMOM' && !vacio) ...[
+            const SizedBox(height: 8),
+            Padding(padding: const EdgeInsets.only(right: 8), child: _estimacionEmom(b, e)),
+          ],
+          const SizedBox(height: 4),
           InkWell(
-            onTap: () => _elegirEjercicio(b, e),
-            borderRadius: BorderRadius.circular(10),
-            child: InputDecorator(
-              decoration: _decoracion(icono: Icons.search_rounded),
+            onTap: () => setState(() => abierto ? _detallesAbiertos.remove(e) : _detallesAbiertos.add(e)),
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(0, 8, 8, 4),
               child: Row(
                 children: [
+                  const Icon(Icons.tune_rounded, size: 16, color: AppColores.textoSecundario),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      e.nombre.isEmpty ? (grupo == null ? 'Buscar o escribir' : 'Buscar en $grupo') : e.nombre,
+                      abierto ? 'Ocultar detalles' : _resumenDetalles(b, e),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: e.nombre.isEmpty ? FontWeight.w400 : FontWeight.w600,
-                        color: e.nombre.isEmpty ? AppColores.textoSecundario : AppColores.textoPrincipal,
-                      ),
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColores.primario),
                     ),
                   ),
-                  const Icon(Icons.arrow_drop_down_rounded, color: AppColores.textoSecundario),
+                  Icon(
+                    abierto ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                    size: 20,
+                    color: AppColores.textoSecundario,
+                  ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (m.usa(CampoMetodologia.series))
-                _numero(e, 'series', 'Series', e.series, (v) => e.series = _ent(v) ?? 0, ancho: 70),
-              if (m.usa(CampoMetodologia.trabajo))
-                _numero(e, 'trabajo', 'Trabajo', e.trabajoSeg, (v) => e.trabajoSeg = _ent(v), sufijo: 's', ancho: 80),
-              if (m.usa(CampoMetodologia.repeticiones))
-                _numero(e, 'reps', 'Reps', e.repeticiones, (v) => e.repeticiones = _ent(v) ?? 0, ancho: 70),
-              if (m.usa(CampoMetodologia.peso))
-                _numero(e, 'peso', 'Peso', e.pesoKg, (v) {
-                  final p = double.tryParse(v);
-                  e.pesoKg = p == null || p <= 0 ? null : p;
-                }, sufijo: 'kg', ancho: 84, decimal: true),
-              if (m.usa(CampoMetodologia.descanso))
-                Opacity(
-                  opacity: ultimoDelCircuito ? 0.45 : 1,
-                  child: _numero(
-                    e,
-                    'descanso',
-                    // La unidad ya va como sufijo: "Descanso entre series (s)" -> "Descanso".
-                    m.etiquetaDescanso.replaceAll(RegExp(r'\s*\(s(eg)?\)'), '').replaceAll(' entre series', ''),
-                    e.descansoSeg,
-                    (v) => e.descansoSeg = _ent(v),
-                    sufijo: 's',
-                    ancho: 92,
-                  ),
-                ),
-              // Tempo de cada repetición: segundos al bajar y al subir.
-              if (m.usa(CampoMetodologia.repeticiones))
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _etiqueta('Tempo'),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _numeroSinEtiqueta(e, 'baja', e.tempoBajadaSeg, (v) => e.tempoBajadaSeg = _ent(v), '↓ '),
-                        const SizedBox(width: 4),
-                        _numeroSinEtiqueta(e, 'sube', e.tempoSubidaSeg, (v) => e.tempoSubidaSeg = _ent(v), '↑ '),
-                      ],
-                    ),
-                  ],
-                ),
-              SizedBox(
-                width: 132,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _etiqueta('Velocidad'),
-                    DropdownButtonFormField<String?>(
-                      key: ValueKey('${identityHashCode(e)}-vel-$_version'),
-                      initialValue: e.velocidad,
-                      isExpanded: true,
-                      decoration: _decoracion(),
-                      hint: const Text('—'),
-                      items: [
-                        const DropdownMenuItem<String?>(value: null, child: Text('—')),
-                        for (final v in Velocidad.valores)
-                          DropdownMenuItem<String?>(value: v, child: Text(Velocidad.texto(v))),
-                      ],
-                      onChanged: (v) => setState(() => e.velocidad = v),
-                    ),
-                  ],
-                ),
-              ),
-              // Esfuerzo objetivo: escala de Borg del 1 al 10.
-              SizedBox(
-                width: 190,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _etiqueta('Esfuerzo (RPE)'),
-                    DropdownButtonFormField<int?>(
-                      key: ValueKey('${identityHashCode(e)}-rpe-$_version'),
-                      initialValue: e.rpe,
-                      isExpanded: true,
-                      decoration: _decoracion(),
-                      hint: const Text('—'),
-                      items: [
-                        const DropdownMenuItem<int?>(value: null, child: Text('—')),
-                        for (final b in Rpe.bandas)
-                          for (var v = b.desde; v <= b.hasta; v++)
-                            DropdownMenuItem<int?>(
-                              value: v,
-                              child: Text('$v · ${b.texto}', overflow: TextOverflow.ellipsis),
-                            ),
-                      ],
-                      onChanged: (v) => setState(() => e.rpe = v),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          _etiqueta('Observaciones'),
-          TextFormField(
-            key: ValueKey('${identityHashCode(e)}-obs'),
-            initialValue: e.observaciones ?? '',
-            textCapitalization: TextCapitalization.sentences,
-            decoration: _decoracion(hint: 'Opcional'),
-            onChanged: (v) => e.observaciones = v.trim().isEmpty ? null : v.trim(),
-          ),
+          if (abierto)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(0, 6, 8, 2),
+              child: _detallesEjercicio(b, e),
+            ),
         ],
       ),
     );
   }
 
-  Widget _numeroSinEtiqueta(Object dueno, String campo, int? valor, ValueChanged<String> onChanged, String prefijo) {
-    return SizedBox(
-      width: 74,
-      child: TextFormField(
-        key: ValueKey('${identityHashCode(dueno)}-$campo-$_version'),
-        initialValue: valor == null || valor == 0 ? '' : '$valor',
-        keyboardType: TextInputType.number,
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-        decoration: _decoracion(hint: '—', prefijo: prefijo, sufijo: 's'),
-        onChanged: (v) {
-          onChanged(v);
-          setState(() {});
-        },
-      ),
+  /// Lo que se ajusta menos: tempo, por lado, velocidad, esfuerzo y notas.
+  Widget _detallesEjercicio(DiaAdmin b, EjercicioAdmin e) {
+    final m = b.metodologia;
+    final conTempo = m.usa(CampoMetodologia.repeticiones) && !m.sinRitmo;
+    // Con cada lado (30 s por lado, 10 zancadas por lado): cuenta doble.
+    final porLado = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _etiqueta('Por lado', lineas: 2),
+        GestureDetector(
+          onTap: () => setState(() => e.porLado = !e.porLado),
+          child: Container(
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: e.porLado ? m.color : AppColores.fondo,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              e.porLado ? 'Sí' : 'No',
+              style: TextStyle(fontWeight: FontWeight.w700, color: e.porLado ? Colors.white : AppColores.textoSecundario),
+            ),
+          ),
+        ),
+      ],
+    );
+    final velocidad = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _etiqueta('Velocidad', lineas: 2),
+        DropdownButtonFormField<String?>(
+          key: ValueKey('${identityHashCode(e)}-vel-$_version'),
+          initialValue: e.velocidad,
+          isExpanded: true,
+          decoration: _decoracion(),
+          hint: const Text('—'),
+          items: [
+            const DropdownMenuItem<String?>(value: null, child: Text('—')),
+            for (final v in Velocidad.valores)
+              DropdownMenuItem<String?>(value: v, child: Text(Velocidad.texto(v), overflow: TextOverflow.ellipsis)),
+          ],
+          onChanged: (v) => setState(() => e.velocidad = v),
+        ),
+      ],
+    );
+    // Esfuerzo objetivo: escala de Borg del 1 al 10.
+    final rpe = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _etiqueta('Esfuerzo (RPE)', lineas: 2),
+        DropdownButtonFormField<int?>(
+          key: ValueKey('${identityHashCode(e)}-rpe-$_version'),
+          initialValue: e.rpe,
+          isExpanded: true,
+          decoration: _decoracion(),
+          hint: const Text('—'),
+          items: [
+            const DropdownMenuItem<int?>(value: null, child: Text('—')),
+            for (final banda in Rpe.bandas)
+              for (var v = banda.desde; v <= banda.hasta; v++)
+                DropdownMenuItem<int?>(
+                  value: v,
+                  child: Text('$v · ${banda.texto}', overflow: TextOverflow.ellipsis),
+                ),
+          ],
+          onChanged: (v) => setState(() => e.rpe = v),
+        ),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!b.esHiit) ...[
+          _grilla(columnas: 3, [
+            if (conTempo) ...[
+              _numero(e, 'baja', 'Tempo bajada', e.tempoBajadaSeg, (v) => e.tempoBajadaSeg = _ent(v), sufijo: 's'),
+              _numero(e, 'sube', 'Tempo subida', e.tempoSubidaSeg, (v) => e.tempoSubidaSeg = _ent(v), sufijo: 's'),
+            ],
+            porLado,
+          ]),
+          const SizedBox(height: 10),
+          if (!m.sinRitmo) ...[
+            velocidad,
+            const SizedBox(height: 10),
+          ],
+          rpe,
+          const SizedBox(height: 10),
+        ],
+        _etiqueta('Observaciones'),
+        TextFormField(
+          key: ValueKey('${identityHashCode(e)}-obs'),
+          initialValue: e.observaciones ?? '',
+          textCapitalization: TextCapitalization.sentences,
+          minLines: 1,
+          maxLines: 3,
+          decoration: _decoracion(hint: 'Opcional: técnica, variantes…'),
+          onChanged: (v) {
+            e.observaciones = v.trim().isEmpty ? null : v.trim();
+          },
+        ),
+      ],
     );
   }
 
@@ -1355,6 +2161,7 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
           : imagenRed(
               url,
               fit: BoxFit.cover,
+              cacheWidth: 132,
               errorBuilder: (_, _, _) =>
                   Icon(Icons.fitness_center_rounded, size: 18, color: AppColores.primario.withValues(alpha: 0.5)),
             ),
@@ -1362,82 +2169,59 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
   }
 
   // ------------------------------------------------------- Agregar bloque
+  /// Un tipo por fila: nombre completo y su explicación corta.
   Widget _tipos() {
-    return LayoutBuilder(
-      builder: (_, restr) {
-        final ancho = (restr.maxWidth - 8) / 2;
-        return Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final t in Metodologia.todas)
-              SizedBox(
-                width: ancho,
-                child: InkWell(
-                  onTap: () => _agregarBloque(t.valor),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    clipBehavior: Clip.antiAlias,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final t in Metodologia.todas) ...[
+          InkWell(
+            onTap: () => _agregarBloque(t.valor),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(10, 9, 6, 9),
+              decoration: BoxDecoration(
+                color: AppColores.superficie,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColores.borde),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
                     decoration: BoxDecoration(
-                      color: AppColores.superficie,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColores.borde),
+                      color: t.color.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(9),
                     ),
-                    child: IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Container(width: 4, color: t.color),
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.all(10),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Container(
-                                        width: 28,
-                                        height: 28,
-                                        decoration: BoxDecoration(
-                                          color: t.color.withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(8),
-                                        ),
-                                        child: Icon(t.icono, size: 16, color: t.color),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          t.texto,
-                                          style: TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: AppColores.primario,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    t.ayuda,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11.5, height: 1.3, color: AppColores.textoSecundario),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                    child: Icon(t.icono, size: 18, color: t.color),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          t.texto,
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColores.primario),
+                        ),
+                        Text(
+                          t.ayuda,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, color: AppColores.textoSecundario),
+                        ),
+                      ],
                     ),
                   ),
-                ),
+                  Icon(Icons.add_circle_outline_rounded, color: t.color),
+                ],
               ),
-          ],
-        );
-      },
+            ),
+          ),
+          const SizedBox(height: 6),
+        ],
+      ],
     );
   }
 }
@@ -1446,19 +2230,26 @@ class _FormRutinaAdminScreenState extends State<FormRutinaAdminScreen> {
 class _Elegido {
   final String nombre;
   final EjercicioCatalogo? catalogo;
+  final String? grupo;
   final bool crearNuevo;
 
-  const _Elegido(this.nombre, {this.catalogo, this.crearNuevo = false});
+  const _Elegido(this.nombre, {this.catalogo, this.grupo, this.crearNuevo = false});
 }
 
-/// Hoja para elegir un ejercicio del catálogo (ya filtrado por el grupo de la
-/// fila) o escribir uno a mano.
+/// Hoja para elegir un ejercicio: primero el grupo muscular (así nunca se
+/// lista el catálogo entero) y luego el ejercicio; o se escribe a mano.
 class _HojaElegirEjercicio extends StatefulWidget {
   final List<EjercicioCatalogo> catalogo;
+  final List<String> grupos;
   final String? grupo;
   final String inicial;
 
-  const _HojaElegirEjercicio({required this.catalogo, this.grupo, required this.inicial});
+  const _HojaElegirEjercicio({
+    required this.catalogo,
+    required this.grupos,
+    this.grupo,
+    required this.inicial,
+  });
 
   @override
   State<_HojaElegirEjercicio> createState() => _HojaElegirEjercicioState();
@@ -1466,6 +2257,9 @@ class _HojaElegirEjercicio extends StatefulWidget {
 
 class _HojaElegirEjercicioState extends State<_HojaElegirEjercicio> {
   late final _ctrl = TextEditingController(text: widget.inicial);
+  late String? _grupo = widget.grupo;
+
+  static String _norm(String t) => _FormRutinaAdminScreenState._normalizar(t);
 
   /// "Pecho · Principiante · Aislado"
   static String _detalle(EjercicioCatalogo e) => [
@@ -1474,31 +2268,87 @@ class _HojaElegirEjercicioState extends State<_HojaElegirEjercicio> {
     tiposEjercicio[e.tipo],
   ].whereType<String>().join(' · ');
 
+  int _cantidad(String g) => widget.catalogo.where((x) => _norm(x.grupoMuscular ?? '') == _norm(g)).length;
+
   @override
   void dispose() {
     _ctrl.dispose();
     super.dispose();
   }
 
+  /// Resultados que se muestran por página.
+  static const _porPagina = 30;
+  int _pagina = 1;
+
+  void _elegirGrupo(String? g) => setState(() {
+    _grupo = g;
+    _pagina = 1;
+  });
+
   @override
   Widget build(BuildContext context) {
     final q = _ctrl.text.trim().toLowerCase();
-    final lista = q.isEmpty
+    // Sin grupo ni búsqueda se muestran los grupos, no el catálogo entero.
+    final verGrupos = _grupo == null && q.isEmpty && widget.grupos.isNotEmpty;
+    final delGrupo = _grupo == null
         ? widget.catalogo
-        : widget.catalogo.where((e) => e.nombre.toLowerCase().contains(q)).toList();
+        : widget.catalogo.where((x) => _norm(x.grupoMuscular ?? '') == _norm(_grupo!)).toList();
+    // Primero los que empiezan por lo escrito y después los que lo contienen.
+    final lista = verGrupos
+        ? <EjercicioCatalogo>[]
+        : q.isEmpty
+        ? delGrupo
+        : [
+            ...delGrupo.where((e) => e.nombre.toLowerCase().startsWith(q)),
+            ...delGrupo.where((e) => !e.nombre.toLowerCase().startsWith(q) && e.nombre.toLowerCase().contains(q)),
+          ];
+    final visibles = lista.take(_pagina * _porPagina).toList();
+    final restantes = lista.length - visibles.length;
     final exacto = widget.catalogo.any((e) => e.nombre.toLowerCase() == q);
+    final cabecera = <Widget>[
+      if (q.isNotEmpty && !exacto)
+        ListTile(
+          leading: const Icon(Icons.edit_rounded),
+          title: Text('Usar "${_ctrl.text.trim()}"'),
+          subtitle: const Text('Sin imágenes del catálogo'),
+          onTap: () => Navigator.pop(context, _Elegido(_ctrl.text.trim(), grupo: _grupo)),
+        ),
+      ListTile(
+        leading: Icon(Icons.add_a_photo_outlined, color: AppColores.primario),
+        title: Text(
+          'Crear ejercicio con fotos',
+          style: TextStyle(fontWeight: FontWeight.w700, color: AppColores.primario),
+        ),
+        onTap: () => Navigator.pop(context, _Elegido('', grupo: _grupo, crearNuevo: true)),
+      ),
+      const Divider(height: 1),
+      if (verGrupos)
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Text(
+            'ELIGE EL GRUPO MUSCULAR',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.3,
+              color: AppColores.textoSecundario,
+            ),
+          ),
+        ),
+    ];
+    final filas = verGrupos ? widget.grupos.length : visibles.length + 1;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SafeArea(
         child: SizedBox(
-          height: MediaQuery.of(context).size.height * 0.75,
+          height: MediaQuery.of(context).size.height * 0.8,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 child: Text(
-                  widget.grupo == null ? 'Elegir ejercicio' : 'Ejercicios de ${widget.grupo}',
+                  'Elegir ejercicio',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColores.textoPrincipal),
                 ),
               ),
@@ -1506,70 +2356,110 @@ class _HojaElegirEjercicioState extends State<_HojaElegirEjercicio> {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: TextField(
                   controller: _ctrl,
-                  autofocus: widget.inicial.isEmpty,
                   textCapitalization: TextCapitalization.sentences,
                   decoration: InputDecoration(
                     isDense: true,
                     filled: true,
                     fillColor: AppColores.fondo,
-                    hintText: 'Buscar o escribir el nombre',
+                    hintText: _grupo == null ? 'Buscar o escribir el nombre' : 'Buscar en $_grupo',
                     prefixIcon: const Icon(Icons.search_rounded),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
                   ),
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => setState(() => _pagina = 1),
                 ),
               ),
+              // Grupo elegido: se cambia sin salir de la hoja.
+              if (!verGrupos && widget.grupos.isNotEmpty)
+                SizedBox(
+                  height: 48,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    children: [
+                      // El grupo elegido va primero para que siempre se vea.
+                      for (final g in [
+                        if (_grupo != null) _grupo,
+                        null,
+                        ...widget.grupos.where((x) => x != _grupo),
+                      ]) ...[
+                        ChoiceChip(
+                          label: Text(g ?? 'Todos'),
+                          selected: _grupo == g,
+                          onSelected: (_) => _elegirGrupo(g),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                    ],
+                  ),
+                ),
               const SizedBox(height: 6),
               Expanded(
-                child: ListView(
-                  children: [
-                    if (q.isNotEmpty && !exacto)
-                      ListTile(
-                        leading: const Icon(Icons.edit_rounded),
-                        title: Text('Usar "${_ctrl.text.trim()}"'),
-                        subtitle: const Text('Sin imágenes del catálogo'),
-                        onTap: () => Navigator.pop(context, _Elegido(_ctrl.text.trim())),
-                      ),
-                    ListTile(
-                      leading: Icon(Icons.add_a_photo_outlined, color: AppColores.primario),
-                      title: Text(
-                        'Crear ejercicio con fotos',
-                        style: TextStyle(fontWeight: FontWeight.w700, color: AppColores.primario),
-                      ),
-                      onTap: () => Navigator.pop(context, const _Elegido('', crearNuevo: true)),
-                    ),
-                    const Divider(height: 1),
-                    for (final e in lista)
-                      ListTile(
-                        leading: ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: e.imagenUrl == null
-                                ? Container(
-                                    color: AppColores.fondo,
-                                    child: const Icon(Icons.fitness_center_rounded, size: 18),
-                                  )
-                                : imagenRed(
-                                    e.imagenUrl!,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, _, _) => const Icon(Icons.fitness_center_rounded, size: 18),
-                                  ),
+                child: ListView.builder(
+                  itemCount: cabecera.length + filas,
+                  itemBuilder: (context, k) {
+                    if (k < cabecera.length) return cabecera[k];
+                    final n = k - cabecera.length;
+                    if (verGrupos) {
+                      final g = widget.grupos[n];
+                      return ListTile(
+                        leading: const Icon(Icons.accessibility_new_rounded),
+                        title: Text(g, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        trailing: Text(
+                          '${_cantidad(g)}',
+                          style: const TextStyle(color: AppColores.textoSecundario),
+                        ),
+                        onTap: () => _elegirGrupo(g),
+                      );
+                    }
+                    if (n == visibles.length) {
+                      if (lista.isEmpty) {
+                        return const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Center(
+                            child: Text('Sin coincidencias en el catálogo', style: TextStyle(color: AppColores.textoSecundario)),
                           ),
+                        );
+                      }
+                      if (restantes <= 0) return const SizedBox(height: 16);
+                      return TextButton.icon(
+                        onPressed: () => setState(() => _pagina++),
+                        icon: const Icon(Icons.expand_more_rounded),
+                        label: Text('Ver ${restantes < _porPagina ? restantes : _porPagina} más · quedan $restantes'),
+                      );
+                    }
+                    final e = visibles[n];
+                    return ListTile(
+                      leading: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: e.imagenUrl == null
+                              ? Container(
+                                  color: AppColores.fondo,
+                                  child: const Icon(Icons.fitness_center_rounded, size: 18),
+                                )
+                              : imagenRed(
+                                  e.imagenUrl!,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 132,
+                                  errorBuilder: (_, _, _) => const Icon(Icons.fitness_center_rounded, size: 18),
+                                ),
                         ),
-                        title: Text(e.nombre, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: _detalle(e).isEmpty ? null : Text(_detalle(e)),
-                        onTap: () => Navigator.pop(context, _Elegido(e.nombre, catalogo: e)),
                       ),
-                    if (lista.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Center(
-                          child: Text('Sin coincidencias en el catálogo', style: TextStyle(color: AppColores.textoSecundario)),
-                        ),
-                      ),
-                  ],
+                      title: Text(e.nombre, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: _detalle(e).isEmpty ? null : Text(_detalle(e)),
+                      onTap: () {
+                        // El grupo de la fila: el del ejercicio, como figura en la lista de grupos.
+                        final g = widget.grupos
+                                .where((x) => _norm(x) == _norm(e.grupoMuscular ?? ''))
+                                .firstOrNull ??
+                            _grupo;
+                        Navigator.pop(context, _Elegido(e.nombre, catalogo: e, grupo: g));
+                      },
+                    );
+                  },
                 ),
               ),
             ],

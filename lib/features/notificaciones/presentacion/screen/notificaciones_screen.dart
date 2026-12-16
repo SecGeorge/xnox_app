@@ -4,6 +4,7 @@ import 'package:xnox_app/core/permisos/permisos.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
 import 'package:xnox_app/core/widgets/diseno_app.dart';
 import 'package:xnox_app/core/widgets/widgets_comunes.dart';
+import 'package:xnox_app/features/autoregistro/presentacion/screen/autoregistro_screen.dart';
 import 'package:xnox_app/features/notificaciones/dominio/entidades/notificacion.dart';
 import 'package:xnox_app/features/notificaciones/presentacion/controlador/controlador_notificaciones.dart';
 import 'package:xnox_app/features/notificaciones/presentacion/screen/crear_notificacion_screen.dart';
@@ -167,6 +168,14 @@ class _NotificacionesScreenState extends State<NotificacionesScreen> {
     ];
   }
 
+  /// El aviso de autorregistro lleva a «Por aprobar» y se marca leído.
+  Future<void> _abrirAutoregistro(Notificacion n) async {
+    _marcarLeido(n);
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const AutoregistroScreen()),
+    );
+  }
+
   Widget _buildTarjeta(Notificacion n) {
     return Dismissible(
       key: ValueKey(n.id),
@@ -182,6 +191,7 @@ class _NotificacionesScreenState extends State<NotificacionesScreen> {
         child: const Icon(Icons.done_all_rounded, color: AppColores.activo),
       ),
       child: TarjetaPlana(
+        onTap: n.tipo == TipoNotificacion.autoregistro ? () => _abrirAutoregistro(n) : null,
         padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,

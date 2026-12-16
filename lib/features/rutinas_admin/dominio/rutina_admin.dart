@@ -193,6 +193,9 @@ class DiaAdmin {
   int? tiempoLimiteSeg;
   int? intervaloSeg;
   int? descansoBloqueSeg;
+
+  /// HIIT: ACTIVA o PASIVA entre intervalos.
+  String? recuperacion;
   List<EjercicioAdmin> ejercicios;
 
   DiaAdmin({
@@ -204,6 +207,7 @@ class DiaAdmin {
     this.tiempoLimiteSeg,
     this.intervaloSeg,
     this.descansoBloqueSeg,
+    this.recuperacion,
     List<EjercicioAdmin>? ejercicios,
   }) : ejercicios = ejercicios ?? [];
 
@@ -246,6 +250,7 @@ class DiaAdmin {
     tiempoLimiteSeg: tiempoLimiteSeg,
     intervaloSeg: intervaloSeg,
     descansoBloqueSeg: descansoBloqueSeg,
+    recuperacion: recuperacion,
     ejercicios: [for (final e in ejercicios) e.copia()],
   );
 
@@ -258,6 +263,7 @@ class DiaAdmin {
     tiempoLimiteSeg: tiempoLimiteSeg,
     intervaloSeg: intervaloSeg,
     descansoBloqueSeg: descansoBloqueSeg,
+    recuperacion: recuperacion,
     ejercicios: [for (final e in ejercicios) e.plan],
   );
 
@@ -274,6 +280,7 @@ class DiaAdmin {
       tiempoLimiteSeg: _positivo(j['tiempo_limite_seg']),
       intervaloSeg: _positivo(j['intervalo_seg']),
       descansoBloqueSeg: _positivo(j['descanso_bloque_seg']),
+      recuperacion: _texto(j['recuperacion']),
       ejercicios: ejsJson
           .whereType<Map>()
           .map((e) => EjercicioAdmin.fromJson(Map<String, dynamic>.from(e)))
@@ -290,6 +297,7 @@ class DiaAdmin {
     'tiempo_limite_seg': tiempoLimiteSeg,
     'intervalo_seg': intervaloSeg,
     'descanso_bloque_seg': descansoBloqueSeg,
+    if (recuperacion != null) 'recuperacion': recuperacion,
     'orden': orden,
     'ejercicios': [
       for (var i = 0; i < ejercicios.length; i++) ejercicios[i].toJson(i + 1),
@@ -319,6 +327,9 @@ class EjercicioAdmin {
 
   /// Esfuerzo objetivo (1 a 10, escala de Borg).
   int? rpe;
+
+  /// Se hace con cada lado (30 s por lado): el tiempo cuenta doble.
+  bool porLado;
   String? observaciones;
   int? catalogoId;
   String? imagenUrl;
@@ -339,6 +350,7 @@ class EjercicioAdmin {
     this.tempoSubidaSeg,
     this.velocidad,
     this.rpe,
+    this.porLado = false,
     this.observaciones,
     this.catalogoId,
     this.imagenUrl,
@@ -373,6 +385,7 @@ class EjercicioAdmin {
     tempoSubidaSeg: tempoSubidaSeg,
     velocidad: velocidad,
     rpe: rpe,
+    porLado: porLado,
     observaciones: observaciones,
     catalogoId: catalogoId,
     imagenUrl: imagenUrl,
@@ -391,6 +404,7 @@ class EjercicioAdmin {
     tempoSubidaSeg: tempoSubidaSeg,
     velocidad: velocidad,
     rpe: rpe,
+    porLado: porLado,
     observaciones: observaciones,
     imagenUrl: imagenUrl,
   );
@@ -408,6 +422,7 @@ class EjercicioAdmin {
         ? null
         : j['velocidad'].toString(),
     rpe: _positivo(j['rpe']),
+    porLado: j['por_lado'] == true || _int(j['por_lado']) == 1,
     observaciones: (j['observaciones']?.toString().trim().isEmpty ?? true)
         ? null
         : j['observaciones'].toString(),
@@ -431,6 +446,7 @@ class EjercicioAdmin {
     if (tempoSubidaSeg != null) 'tempo_subida_seg': tempoSubidaSeg,
     if (velocidad != null) 'velocidad': velocidad,
     if (rpe != null) 'rpe': rpe,
+    if (porLado) 'por_lado': 1,
     if (observaciones != null && observaciones!.isNotEmpty)
       'observaciones': observaciones,
     'orden': orden,

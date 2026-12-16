@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
 import 'package:xnox_app/features/entrenamiento_funcional/dominio/metodologia.dart';
+import 'package:xnox_app/features/entrenamiento_funcional/dominio/hiit.dart';
 import 'package:xnox_app/features/entrenamiento_funcional/dominio/motor_rutina.dart';
 import 'package:xnox_app/features/entrenamiento_funcional/presentacion/screen/ejecutar_rutina_screen.dart';
 import 'package:xnox_app/core/widgets/imagen_red.dart';
@@ -173,6 +174,13 @@ class DetallePlanScreen extends StatelessWidget {
 
   String _reglas(PlanBloque b) {
     final m = b.metodologia;
+    if (m.valor == Hiit.tipo && b.ejerciciosValidos.isNotEmpty) {
+      final e = b.ejerciciosValidos.first;
+      final intervalos = b.ejerciciosValidos.length * b.rondas;
+      return '$intervalos intervalos · ${e.trabajoSeg ?? 0} s / ${e.descansoSeg ?? 0} s'
+          ' (${Hiit.relacion(e.trabajoSeg ?? 0, e.descansoSeg ?? 0)})'
+          '${b.recuperacion == null ? '' : ' · recuperación ${b.recuperacion!.toLowerCase()}'}';
+    }
     return switch (m.forma) {
       FormaMetodologia.circuito =>
         '${b.rondas} ${m.etiquetaRondas.toLowerCase()}'
@@ -259,6 +267,7 @@ class DetallePlanScreen extends StatelessWidget {
                             : imagenRed(
                                 e.imagenUrl!,
                                 fit: BoxFit.cover,
+                                cacheWidth: 120,
                                 errorBuilder: (_, _, _) =>
                                     Icon(m.icono, size: 18, color: AppColores.textoSecundario),
                               ),

@@ -3,7 +3,8 @@ import 'package:xnox_app/core/tema/app_tema.dart';
 
 /// Tipo de notificación según su severidad. Coincide con el campo `tipo`
 /// que devuelve el backend (`notificaciones.php`).
-enum TipoNotificacion { alerta, prevencion, info }
+/// `autoregistro`: un cliente se inscribió con el QR y espera aprobación.
+enum TipoNotificacion { alerta, prevencion, autoregistro, info }
 
 extension TipoNotificacionEstilo on TipoNotificacion {
   /// Color representativo del tipo (rojo = alerta, naranja = prevención).
@@ -13,6 +14,8 @@ extension TipoNotificacionEstilo on TipoNotificacion {
         return AppColores.moroso;
       case TipoNotificacion.prevencion:
         return AppColores.naranja;
+      case TipoNotificacion.autoregistro:
+        return AppColores.primario;
       case TipoNotificacion.info:
         return AppColores.azul;
     }
@@ -24,6 +27,8 @@ extension TipoNotificacionEstilo on TipoNotificacion {
         return Icons.error_outline;
       case TipoNotificacion.prevencion:
         return Icons.warning_amber_rounded;
+      case TipoNotificacion.autoregistro:
+        return Icons.qr_code_scanner_rounded;
       case TipoNotificacion.info:
         return Icons.notifications_active_outlined;
     }
@@ -60,6 +65,8 @@ class Notificacion {
           return TipoNotificacion.alerta;
         case 'prevencion':
           return TipoNotificacion.prevencion;
+        case 'autoregistro':
+          return TipoNotificacion.autoregistro;
         default:
           return TipoNotificacion.info;
       }

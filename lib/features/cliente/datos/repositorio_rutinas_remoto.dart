@@ -90,6 +90,7 @@ class RepositorioRutinasRemoto {
               : null,
           velocidad: _textoNullable(em['velocidad']),
           rpe: _positivo(em['rpe']),
+          porLado: em['por_lado'] == true || _entero(em['por_lado']) == 1,
         );
       }).toList();
       return DiaRutina(
@@ -102,6 +103,7 @@ class RepositorioRutinasRemoto {
         tiempoLimiteSeg: _positivo(dm['tiempo_limite_seg']),
         intervaloSeg: _positivo(dm['intervalo_seg']),
         descansoBloqueSeg: _positivo(dm['descanso_bloque_seg']),
+        recuperacion: _textoNullable(dm['recuperacion']),
         ejercicios: ejercicios,
       );
     }).toList();

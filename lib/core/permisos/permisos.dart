@@ -42,6 +42,34 @@ abstract class PermisosMovil {
   /// Leer el buzón de recomendaciones. DEJAR una recomendación no requiere
   /// permiso: está abierto a cualquier perfil de la app.
   static const recomendaciones = 'mobile_recomendaciones';
+
+  /// Abrir un turno de caja. Es la clave del módulo Caja del panel web, no
+  /// una propia del móvil; los roles antiguos la tienen como `caja` o
+  /// `ventas` (sus `legacy` en modulos.js).
+  static const cajaApertura = 'caja_apertura';
+
+  /// Publicar en Facebook e Instagram. Clave del módulo Redes sociales del
+  /// panel web (Marketing), la misma que muestra «Compartir» en su Publicidad.
+  static const redesSociales = 'redes_sociales';
+  static const cajaAperturaLegado = ['caja_apertura', 'caja', 'ventas'];
+}
+
+/// Permisos especiales del panel web (Roles › Permisos especiales) que también
+/// valen para la app. Igual que en el web (`tienePermiso` de modulos.js) se
+/// miran en el CSV del rol, SIN el pase libre del Administrador: usar
+/// [Permisos.enRol], no [Permisos.tiene].
+abstract class PermisosEspeciales {
+  /// Editar el monto total al cobrar una membresía (el Administrador siempre puede).
+  static const editarMontoTotal = 'editar_monto_total';
+
+  /// Cobrar o registrar con la caja cerrada.
+  static const cobrarSinCaja = 'cobrar_sin_caja';
+
+  /// Pedir el N° de operación en los cobros que no son en efectivo.
+  static const numeroOperacion = 'numero_operacion';
+
+  /// Cambiar el asesor que el CRM atribuye a una venta.
+  static const cambiarAsesorVenta = 'cambiar_asesor_venta';
 }
 
 /// Permisos del usuario en sesión, usados para mostrar/ocultar secciones y
@@ -80,6 +108,10 @@ class Permisos {
 
   /// ¿El usuario tiene la clave de permiso indicada?
   bool tiene(String clave) => esAdministrador || _claves.contains(clave);
+
+  /// ¿El CSV del rol trae la clave? Sin pase libre del Administrador: es como
+  /// el panel web evalúa los permisos especiales ([PermisosEspeciales]).
+  bool enRol(String clave) => _claves.contains(clave);
 
   /// ¿Tiene al menos una de las claves indicadas?
   bool tieneAlguno(Iterable<String> claves) =>

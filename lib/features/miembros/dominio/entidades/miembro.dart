@@ -67,6 +67,15 @@ class Miembro {
   final String imagen;
   final String telefono;
 
+  /// Matrícula del socio (va en el cobro de la membresía).
+  final String matricula;
+
+  /// Contrato vigente o último (null = nunca tuvo membresía).
+  final int? contratoId;
+
+  /// `estado_membresia` del backend: 0 sin membresía, 5 activo, 6 deudor, 7 vencido.
+  final int estadoMembresia;
+
   Miembro({
     this.id,
     required this.nombre,
@@ -78,9 +87,21 @@ class Miembro {
     this.saldoPendiente = 0,
     this.imagen = '',
     this.telefono = '',
+    this.matricula = '',
+    this.contratoId,
+    this.estadoMembresia = 0,
   }) : etiquetaEstado = etiquetaEstado ?? estado.etiqueta;
 
   bool get sinMembresia => etiquetaEstado == 'SIN MEMBRESÍA';
+
+  /// "Realizar pago" del web: sin deuda y vencido o sin membresía.
+  bool get puedeRenovar =>
+      saldoPendiente == 0 && (estadoMembresia == 0 || estadoMembresia == 7);
+
+  /// "Registrar contrato futuro" del web: tiene contrato y no debe. El nuevo
+  /// arranca cuando termina el actual.
+  bool get puedeContratoFuturo =>
+      contratoId != null && saldoPendiente == 0 && !puedeRenovar;
 
   /// Iniciales para el avatar.
   String get iniciales => inicialesDe(nombre);
@@ -153,6 +174,9 @@ class Miembro {
       saldoPendiente: debe,
       imagen: json['imagen']?.toString() ?? '',
       telefono: json['telefono']?.toString() ?? '',
+      matricula: json['matricula']?.toString() ?? '',
+      contratoId: int.tryParse(json['contrato_id']?.toString() ?? ''),
+      estadoMembresia: estadoNum,
     );
   }
 }

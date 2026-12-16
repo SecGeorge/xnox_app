@@ -41,6 +41,9 @@ class Ejercicio {
   /// Esfuerzo objetivo (1 a 10, escala de Borg).
   final int? rpe;
 
+  /// El gimnasio lo indicó con cada lado (30 s por lado...): cuenta doble.
+  final bool porLado;
+
   /// Se hace un lado a la vez (curl con mancuerna a un brazo, zancada…): cada
   /// serie registra las repeticiones del lado izquierdo y del derecho.
   final bool unilateral;
@@ -61,6 +64,7 @@ class Ejercicio {
     this.tempoSubidaSeg,
     this.velocidad,
     this.rpe,
+    this.porLado = false,
     this.unilateral = false,
     List<Marca>? marcas,
   }) : marcas = marcas ?? [];

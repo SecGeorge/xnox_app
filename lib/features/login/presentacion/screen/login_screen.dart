@@ -3,7 +3,10 @@ import 'package:xnox_app/core/tema/app_tema.dart';
 import 'package:xnox_app/core/tema/controlador_marca.dart';
 import 'package:xnox_app/core/widgets/logo_gimnasio.dart';
 import 'package:xnox_app/features/cliente/presentacion/screen/cliente_shell.dart';
+import 'package:xnox_app/core/servicios/servicio_notificaciones.dart';
+import 'package:xnox_app/features/login/datos/sedes_usuario.dart';
 import 'package:xnox_app/features/login/presentacion/controlador/controlador_login.dart';
+import 'package:xnox_app/features/login/presentacion/widget/hoja_elegir_sede.dart';
 import 'package:xnox_app/features/login/dominio/entidades/tipo_usuario.dart';
 import 'package:xnox_app/features/login/presentacion/screen/registro_cliente_screen.dart';
 import 'package:xnox_app/features/dashboard/presentacion/screen/dashboard_screen.dart';
@@ -43,6 +46,8 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = false);
 
     if (result.success) {
+      if (_tipoUsuario != TipoUsuario.cliente) await _elegirSedeSiHayVarias();
+      if (!mounted) return;
       final destino = _tipoUsuario == TipoUsuario.cliente
           ? const ClienteShell()
           : const DashboardScreen();
@@ -55,6 +60,24 @@ class _LoginScreenState extends State<LoginScreen> {
         SnackBar(content: Text(result.message), backgroundColor: Colors.red),
       );
     }
+  }
+
+  /// Personal con varias sedes: elige con cuál trabajar. Si cierra la hoja
+  /// sin elegir, se queda en la primera (la que ya dejó activa el login).
+  Future<void> _elegirSedeSiHayVarias() async {
+    final sedes = await SedesUsuario.lista();
+    if (sedes.length < 2 || !mounted) return;
+    final actual = await SedesUsuario.activa();
+    if (!mounted) return;
+    final elegida = await mostrarHojaElegirSede(
+      context,
+      sedes: sedes,
+      actual: actual?.id,
+    );
+    if (elegida == null || elegida.id == actual?.id) return;
+    await SedesUsuario.activar(elegida);
+    // El login ya registró el teléfono con la primera sede: se actualiza.
+    await ServicioNotificaciones().registrarEnBackend();
   }
 
   void _irARegistro() {

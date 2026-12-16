@@ -72,6 +72,9 @@ class PlanBloque {
   final int? tiempoLimiteSeg;
   final int? intervaloSeg;
   final int? descansoBloqueSeg;
+
+  /// HIIT: ACTIVA o PASIVA entre intervalos (null = sin indicar).
+  final String? recuperacion;
   final List<PlanEjercicio> ejercicios;
 
   const PlanBloque({
@@ -83,6 +86,7 @@ class PlanBloque {
     this.tiempoLimiteSeg,
     this.intervaloSeg,
     this.descansoBloqueSeg,
+    this.recuperacion,
     required this.ejercicios,
   });
 
@@ -147,6 +151,9 @@ class PlanEjercicio {
 
   /// Esfuerzo objetivo (1 a 10, escala de Borg).
   final int? rpe;
+
+  /// Se hace con cada lado (30 s por lado, 10 zancadas por lado): cuenta doble.
+  final bool porLado;
   final String? observaciones;
   final String? imagenUrl;
 
@@ -161,6 +168,7 @@ class PlanEjercicio {
     this.tempoSubidaSeg,
     this.velocidad,
     this.rpe,
+    this.porLado = false,
     this.observaciones,
     this.imagenUrl,
   });
@@ -173,6 +181,7 @@ class PlanEjercicio {
       if (conTiempo && (trabajoSeg ?? 0) > 0) '$trabajoSeg s',
       if ((pesoKg ?? 0) > 0) '${formatoKg(pesoKg!)} kg',
       if (ritmo.isNotEmpty) ritmo,
+      if (porLado) 'por lado',
       if (Rpe.banda(rpe) != null) 'RPE $rpe',
     ];
     return partes.join(' · ');
@@ -207,6 +216,9 @@ class PasoRutina {
   final int? minuto;
   final int? minutos;
 
+  /// Recuperación del bloque (ACTIVA/PASIVA) para rotular sus descansos.
+  final String? recuperacion;
+
   const PasoRutina({
     required this.fase,
     required this.duracion,
@@ -225,6 +237,7 @@ class PasoRutina {
     this.total = 0,
     this.minuto,
     this.minutos,
+    this.recuperacion,
   });
 
   bool get esDescanso =>
@@ -253,13 +266,19 @@ class MotorRutina {
   }
 
   /// Tiempo de un paso de trabajo; por repeticiones se estima con el tempo.
+  /// Un ejercicio por lado cuenta doble.
   static int trabajoEstimado(PlanEjercicio e) {
-    if ((e.trabajoSeg ?? 0) > 0) return e.trabajoSeg!;
+    final lados = e.porLado ? 2 : 1;
+    if ((e.trabajoSeg ?? 0) > 0) return lados * e.trabajoSeg!;
     if (e.repeticiones > 0) {
-      return math.max(20, e.repeticiones * segundosPorRep(e));
+      return lados * math.max(20, e.repeticiones * segundosPorRep(e));
     }
-    return 30;
+    return lados * 30;
   }
+
+  /// Tiempo fijo de un paso (por lado cuenta doble); null = lo marca el socio.
+  static int? duracionTrabajo(PlanEjercicio e) =>
+      (e.trabajoSeg ?? 0) > 0 ? e.trabajoSeg! * (e.porLado ? 2 : 1) : null;
 
   static String nombreBloque(PlanBloque b, int indice) {
     final m = b.metodologia;
@@ -287,6 +306,7 @@ class MotorRutina {
             ejercicio: ejs.first,
             ejercicios: ejs,
             metodologia: m,
+            recuperacion: bloque.recuperacion,
             bloque: indiceBloque,
             bloqueNombre: nombre,
             total: n,
@@ -311,6 +331,7 @@ class MotorRutina {
               ejercicio: ejs[i % n],
               siguiente: i + 1 < intervalos ? ejs[(i + 1) % n] : null,
               metodologia: m,
+              recuperacion: bloque.recuperacion,
               bloque: indiceBloque,
               bloqueNombre: nombre,
               ronda: i ~/ n + 1,
@@ -335,10 +356,11 @@ class MotorRutina {
             pasos.add(
               PasoRutina(
                 fase: FasePaso.trabajo,
-                duracion: (ej.trabajoSeg ?? 0) > 0 ? ej.trabajoSeg : null,
+                duracion: duracionTrabajo(ej),
                 estimado: trabajoEstimado(ej),
                 ejercicio: ej,
                 metodologia: m,
+                recuperacion: bloque.recuperacion,
                 bloque: indiceBloque,
                 bloqueNombre: nombre,
                 serie: s,
@@ -358,6 +380,7 @@ class MotorRutina {
                   ejercicio: ej,
                   siguiente: s < series ? ej : ejs[i + 1],
                   metodologia: m,
+                  recuperacion: bloque.recuperacion,
                   bloque: indiceBloque,
                   bloqueNombre: nombre,
                   serie: s,
@@ -383,10 +406,11 @@ class MotorRutina {
             pasos.add(
               PasoRutina(
                 fase: FasePaso.trabajo,
-                duracion: (ej.trabajoSeg ?? 0) > 0 ? ej.trabajoSeg : null,
+                duracion: duracionTrabajo(ej),
                 estimado: trabajoEstimado(ej),
                 ejercicio: ej,
                 metodologia: m,
+                recuperacion: bloque.recuperacion,
                 bloque: indiceBloque,
                 bloqueNombre: nombre,
                 ronda: r,
@@ -406,6 +430,7 @@ class MotorRutina {
                   ejercicio: ej,
                   siguiente: ejs[i + 1],
                   metodologia: m,
+                  recuperacion: bloque.recuperacion,
                   bloque: indiceBloque,
                   bloqueNombre: nombre,
                   ronda: r,
@@ -428,6 +453,7 @@ class MotorRutina {
                     ejercicio: ej,
                     siguiente: ejs.first,
                     metodologia: m,
+                    recuperacion: bloque.recuperacion,
                     bloque: indiceBloque,
                     bloqueNombre: nombre,
                     ronda: r,

@@ -1,19 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:xnox_app/core/database/empresa_dao.dart';
 import 'package:xnox_app/core/permisos/permisos.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
 import 'package:xnox_app/core/widgets/diseno_app.dart';
 import 'package:xnox_app/core/widgets/widgets_comunes.dart';
 import 'package:xnox_app/features/nutricion/datos/repositorio_nutricion.dart';
 import 'package:xnox_app/features/nutricion/dominio/nutricion.dart';
+import 'package:xnox_app/features/nutricion/dominio/plan_personal.dart';
 import 'package:xnox_app/features/nutricion/presentacion/controlador/controlador_nutricion.dart';
-import 'package:xnox_app/features/nutricion/presentacion/screen/buscar_alimento_screen.dart';
-import 'package:xnox_app/features/nutricion/presentacion/widget/hojas_nutricion.dart';
+import 'package:xnox_app/features/nutricion/presentacion/widget/editor_plan_nutricion.dart';
+import 'package:xnox_app/features/nutricion/presentacion/widget/hojas_plan_nutricion.dart';
+import 'package:xnox_app/features/nutricion/presentacion/widget/perfil_metas_socio.dart';
 import 'package:xnox_app/features/nutricion/presentacion/widget/piezas_nutricion.dart';
+import 'package:xnox_app/features/nutricion/presentacion/widget/seguimiento_nutricion_socio.dart';
 import 'package:xnox_app/features/nutricion/presentacion/widget/vista_dia_nutricion.dart';
 
-/// Nutrición de un socio vista por el personal: lo que comió (solo lectura),
-/// su plan de comidas y sus metas. Editar plan, metas y altura pide
+/// Ficha de nutrición de un socio para el personal, como NutricionSocio.vue:
+/// plan alimenticio (por día, generado o desde un plan general), seguimiento
+/// con controles, lo que come y su perfil con las metas. Editar pide
 /// `mobile_nutricion_gestion`.
 class NutricionSocioAdminScreen extends StatefulWidget {
   final int miembroId;
@@ -38,19 +44,17 @@ class _NutricionSocioAdminScreenState extends State<NutricionSocioAdminScreen> {
   bool _guardando = false;
   bool _gestiona = false;
   int _pestana = 0;
-  DateTime _dia = DateTime.now();
 
-  // Borrador del plan que se edita.
+  // Lo que come
+  DateTime _dia = DateTime.now();
+  int _rango = 7;
+
+  // Plan
+  PlanEditable _plan = const PlanEditable();
+  bool _sinGuardar = false;
   final _nombrePlan = TextEditingController();
   final _notasPlan = TextEditingController();
-  List<ItemPlan> _items = [];
-  bool _planCambiado = false;
-
-  // Borrador de las metas.
-  final Map<String, TextEditingController> _metas = {
-    for (final n in Nutriente.todos) n.clave: TextEditingController(),
-  };
-  final Map<String, String> _reglas = {};
+  final _kcalPlan = TextEditingController();
 
   @override
   void initState() {
@@ -66,29 +70,27 @@ class _NutricionSocioAdminScreenState extends State<NutricionSocioAdminScreen> {
   void dispose() {
     _nombrePlan.dispose();
     _notasPlan.dispose();
-    for (final c in _metas.values) {
-      c.dispose();
-    }
+    _kcalPlan.dispose();
     super.dispose();
   }
 
-  Future<void> _cargar() async {
+  Future<void> _cargar({bool conservarPlan = false}) async {
     setState(() {
       _cargando = _resumen == null;
       _error = null;
     });
     try {
-      final hoy = DateTime.now();
       final r = await _repo.resumen(
         miembroId: widget.miembroId,
         desde: ControladorNutricion.desde,
-        hasta: hoy,
+        hasta: DateTime.now(),
+        conDias: true,
       );
       if (!mounted) return;
       setState(() {
         _resumen = r;
         _cargando = false;
-        _copiarBorradores(r);
+        if (!conservarPlan || !_sinGuardar) _copiarPlan(r);
       });
     } catch (e) {
       if (!mounted) return;
@@ -99,24 +101,36 @@ class _NutricionSocioAdminScreenState extends State<NutricionSocioAdminScreen> {
     }
   }
 
-  void _copiarBorradores(ResumenNutricion r) {
-    _nombrePlan.text = r.plan?.nombre ?? 'Plan de alimentación';
-    _notasPlan.text = r.plan?.notas ?? '';
-    _items = [...?r.plan?.items];
-    _planCambiado = false;
-    for (final n in Nutriente.todos) {
-      final m = r.meta(n.clave);
-      _metas[n.clave]!.text = m == null
-          ? ''
-          : '${m.cantidad == m.cantidad.roundToDouble() ? m.cantidad.toInt() : m.cantidad}';
-      _reglas[n.clave] =
-          m?.regla ??
-          switch (n.clave) {
-            'proteina' || 'fibra' => 'minimo',
-            'kcal' || 'carbohidrato' => 'rango',
-            _ => 'maximo',
-          };
-    }
+  void _copiarPlan(ResumenNutricion r) {
+    final p = r.plan;
+    _ponerPlan(
+      p == null
+          ? PlanEditable(
+              nombre: 'Plan de alimentación',
+              objetivo: ObjetivoPlan.desdePerfil(r.perfil.objetivo),
+              duracionSemanas: 4,
+              fechaInicio: isoFecha(DateTime.now()),
+            )
+          : PlanEditable.desdePlan(p),
+    );
+    _sinGuardar = false;
+  }
+
+  void _ponerPlan(PlanEditable p) {
+    _plan = p;
+    _nombrePlan.text = p.nombre;
+    _notasPlan.text = p.notas;
+    _kcalPlan.text = p.kcalObjetivo == null ? '' : '${p.kcalObjetivo!.round()}';
+  }
+
+  PlanEditable get _planActual => _plan.copiar(
+    nombre: _nombrePlan.text,
+    notas: _notasPlan.text,
+    kcalObjetivo: () => double.tryParse(_kcalPlan.text.trim()),
+  );
+
+  void _marcar() {
+    if (!_sinGuardar) setState(() => _sinGuardar = true);
   }
 
   Future<void> _accion(Future<void> Function() f, String ok) async {
@@ -125,6 +139,7 @@ class _NutricionSocioAdminScreenState extends State<NutricionSocioAdminScreen> {
       await f();
       if (!mounted) return;
       mostrarMensaje(context, ok, tipo: TipoMensaje.exito);
+      _sinGuardar = false;
       await _cargar();
     } catch (e) {
       if (!mounted) return;
@@ -136,59 +151,82 @@ class _NutricionSocioAdminScreenState extends State<NutricionSocioAdminScreen> {
 
   // ---- Plan ----------------------------------------------------------------
 
-  Future<void> _agregarAlPlan(String tiempo) async {
-    final e = await Navigator.of(context).push<EleccionAlimento>(
-      MaterialPageRoute(
-        builder: (_) =>
-            BuscarAlimentoScreen(tiempo: tiempo, textoBoton: 'Agregar al plan'),
-      ),
+  Map<String, double> get _metasPerfil => {
+    for (final k in ['kcal', 'proteina', 'carbohidrato', 'grasa', 'fibra'])
+      if (_resumen?.meta(k) case final m? when m.cantidad > 0) k: m.cantidad,
+  };
+
+  Future<void> _generar() async {
+    final r = _resumen!;
+    final p = _planActual;
+    final d = await generarDieta(
+      context,
+      objetivo: p.objetivo ?? ObjetivoPlan.desdePerfil(r.perfil.objetivo),
+      perfil: PerfilGenerador.de(r.perfil),
+      kcal: p.kcalObjetivo,
+      preferencias: p.config.preferencias,
+      deSocio: true,
     );
-    if (e == null) return;
-    setState(() {
-      _items.add(
-        ItemPlan(tiempo: e.tiempo, cantidadG: e.gramos, alimento: e.alimento),
+    if (d == null || !mounted) return;
+    if (p.items.isNotEmpty) {
+      final ok = await confirmarDialog(
+        context,
+        titulo: 'Reemplazar comidas',
+        mensaje: 'La dieta generada reemplazará las comidas actuales.',
+        icono: Icons.auto_awesome_rounded,
+        textoConfirmar: 'Sí, reemplazar',
       );
-      _planCambiado = true;
+      if (!ok) return;
+    }
+    setState(() {
+      _ponerPlan(p.conGenerada(d));
+      _sinGuardar = true;
     });
+    if (mounted) {
+      mostrarMensaje(
+        context,
+        'Dieta generada: revísala y guarda para publicarla',
+        tipo: TipoMensaje.exito,
+      );
+    }
   }
 
-  Future<void> _editarItem(ItemPlan i) async {
-    final e = await elegirCantidad(
-      context,
-      i.alimento,
-      tiempo: i.tiempo,
-      gramos: i.cantidadG,
-      textoBoton: 'Listo',
-    );
-    if (e == null) return;
-    setState(() {
-      final k = _items.indexOf(i);
-      _items[k] = ItemPlan(
-        id: i.id,
-        tiempo: e.tiempo,
-        cantidadG: e.gramos,
-        alimento: i.alimento,
+  Future<void> _usarPlanGeneral() async {
+    List<PlanGeneralResumen> planes;
+    try {
+      planes = await _repo.planesGenerales();
+    } catch (e) {
+      if (mounted) mostrarMensaje(context, '$e', tipo: TipoMensaje.error);
+      return;
+    }
+    if (!mounted) return;
+    final elegido = await elegirPlanGeneral(context, planes);
+    if (elegido == null || !mounted) return;
+    if (_resumen?.plan != null || _plan.items.isNotEmpty) {
+      final ok = await confirmarDialog(
+        context,
+        titulo: 'Usar «${elegido.nombre}»',
+        mensaje: 'Reemplazará el plan actual de ${widget.nombre}.',
+        icono: Icons.library_books_rounded,
+        textoConfirmar: 'Sí, usarlo',
       );
-      _planCambiado = true;
-    });
+      if (!ok) return;
+    }
+    _accion(
+      () => _repo.asignarPlanGeneral(elegido.id, [widget.miembroId]),
+      'Plan «${elegido.nombre}» asignado',
+    );
   }
 
   void _guardarPlan() {
-    if (_items.isEmpty) {
-      mostrarMensaje(
-        context,
-        'Agrega al menos un alimento',
-        tipo: TipoMensaje.advertencia,
-      );
+    final p = _planActual;
+    final error = p.validar();
+    if (error != null) {
+      mostrarMensaje(context, error, tipo: TipoMensaje.advertencia);
       return;
     }
     _accion(
-      () => _repo.guardarPlan(
-        miembroId: widget.miembroId,
-        nombre: _nombrePlan.text.trim(),
-        notas: _notasPlan.text.trim(),
-        items: _items,
-      ),
+      () => _repo.guardarPlan(widget.miembroId, p),
       'Plan guardado: el socio ya lo ve en su app',
     );
   }
@@ -196,127 +234,452 @@ class _NutricionSocioAdminScreenState extends State<NutricionSocioAdminScreen> {
   Future<void> _quitarPlan() async {
     final ok = await confirmarDialog(
       context,
-      titulo: 'Quitar plan',
-      mensaje: '¿Quitar el plan de comidas de ${widget.nombre}?',
+      titulo: '¿Quitar el plan de comidas?',
+      mensaje: 'El socio dejará de ver su plan en la app.',
       icono: Icons.delete_outline_rounded,
-      textoConfirmar: 'Quitar',
+      textoConfirmar: 'Sí, quitar',
       peligro: true,
     );
     if (ok) _accion(() => _repo.eliminarPlan(widget.miembroId), 'Plan quitado');
   }
 
-  // ---- Metas ---------------------------------------------------------------
-
-  void _guardarMetas() {
-    final metas = <MetaNutricion>[
-      for (final n in Nutriente.todos)
-        if (double.tryParse(_metas[n.clave]!.text.replaceAll(',', '.'))
-            case final v?)
-          MetaNutricion(
-            clave: n.clave,
-            cantidad: v,
-            regla: _reglas[n.clave] ?? 'rango',
-            origen: 'personal',
-          ),
-    ];
-    if (metas.isEmpty) {
+  Future<void> _compartir() async {
+    final tel = telefonoWhatsApp(_resumen?.perfil.telefono);
+    if (tel == null) {
       mostrarMensaje(
         context,
-        'Escribe al menos una meta',
+        'El socio no tiene un teléfono válido',
         tipo: TipoMensaje.advertencia,
       );
       return;
     }
-    _accion(
-      () => _repo.guardarMetas(widget.miembroId, metas),
-      'Metas guardadas',
+    final empresa = await EmpresaDao.instancia.activa();
+    final texto = _plan.mensajeWhatsApp(
+      nombreSocio: widget.nombre,
+      gimnasio: (empresa?.nombre ?? '').trim().isEmpty
+          ? 'tu gimnasio'
+          : empresa!.nombre.trim(),
+      dia: diaDeSemana(DateTime.now()),
     );
+    var ok = false;
+    try {
+      ok = await launchUrl(
+        Uri.parse('https://wa.me/$tel?text=${Uri.encodeComponent(texto)}'),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {}
+    if (!ok && mounted) {
+      mostrarMensaje(
+        context,
+        'No se pudo abrir WhatsApp',
+        tipo: TipoMensaje.error,
+      );
+    }
   }
+
+  Future<void> _elegirInicio() async {
+    final hoy = DateTime.now();
+    final actual = DateTime.tryParse(_plan.fechaInicio ?? '') ?? hoy;
+    final f = await showDatePicker(
+      context: context,
+      initialDate: actual,
+      firstDate: hoy.subtract(const Duration(days: 365)),
+      lastDate: hoy.add(const Duration(days: 365)),
+      helpText: 'Inicio del plan',
+    );
+    if (f == null) return;
+    setState(() => _plan = _planActual.copiar(fechaInicio: () => isoFecha(f)));
+    _marcar();
+  }
+
+  /// "Del 01/12/2026 al 28/12/2026".
+  String? get _periodo {
+    final inicio = DateTime.tryParse(_plan.fechaInicio ?? '');
+    final semanas = _plan.duracionSemanas;
+    if (inicio == null || semanas == null) return null;
+    final fin = inicio.add(Duration(days: semanas * 7 - 1));
+    return 'Del ${fechaCortaNutricion(isoFecha(inicio))} al '
+        '${fechaCortaNutricion(isoFecha(fin))}';
+  }
+
+  // ---- Vista ---------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
     final r = _resumen;
-    return PantallaApp(
-      onRefresh: _cargar,
-      espacioAbajo: AppEspaciado.lg,
-      pie: _pie(),
-      children: [
-        CabeceraApp(titulo: widget.nombre, subtitulo: 'Nutrición del socio'),
-        const SizedBox(height: AppEspaciado.md),
-        if (_cargando)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 80),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else if (r == null)
-          VacioApp(
-            icono: Icons.cloud_off_rounded,
-            titulo: 'No se pudo cargar',
-            texto: _error,
-          )
-        else ...[
-          _resumenSocio(r),
+    return PopScope(
+      canPop: !_sinGuardar,
+      onPopInvokedWithResult: (hizo, _) async {
+        if (hizo) return;
+        final ok = await confirmarDialog(
+          context,
+          titulo: '¿Salir sin guardar?',
+          mensaje: 'El plan tiene cambios sin guardar y se perderán.',
+          icono: Icons.warning_amber_rounded,
+          textoConfirmar: 'Sí, salir',
+          peligro: true,
+        );
+        if (ok && context.mounted) {
+          setState(() => _sinGuardar = false);
+          Navigator.of(context).pop();
+        }
+      },
+      child: PantallaApp(
+        onRefresh: () => _cargar(conservarPlan: true),
+        espacioAbajo: AppEspaciado.lg,
+        pie: _pie(),
+        children: [
+          CabeceraApp(titulo: widget.nombre, subtitulo: 'Nutrición del socio'),
           const SizedBox(height: AppEspaciado.md),
-          PestanasApp(
-            textos: const ['Comidas', 'Plan', 'Metas', 'Progreso'],
-            activa: _pestana,
-            onCambio: (i) => setState(() => _pestana = i),
-          ),
-          const SizedBox(height: AppEspaciado.md),
-          ...switch (_pestana) {
-            0 => _comidas(r),
-            1 => _plan(),
-            3 => _progreso(r),
-            _ => _metasYPerfil(r),
-          },
+          if (_cargando)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 80),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (r == null)
+            VacioApp(
+              icono: Icons.cloud_off_rounded,
+              titulo: 'No se pudo cargar',
+              texto: _error,
+            )
+          else ...[
+            _ficha(r),
+            const SizedBox(height: AppEspaciado.md),
+            PestanasApp(
+              textos: const ['Plan', 'Seguimiento', 'Comidas', 'Perfil'],
+              activa: _pestana,
+              onCambio: (i) => setState(() => _pestana = i),
+            ),
+            const SizedBox(height: AppEspaciado.md),
+            ...switch (_pestana) {
+              0 => _pestanaPlan(r),
+              1 => [
+                SeguimientoNutricionSocio(
+                  resumen: r,
+                  gestiona: _gestiona,
+                  onCambio: () => _cargar(conservarPlan: true),
+                ),
+              ],
+              2 => _loQueCome(r),
+              _ => [
+                PerfilMetasSocio(
+                  resumen: r,
+                  gestiona: _gestiona,
+                  onGuardado: () => _cargar(conservarPlan: true),
+                ),
+              ],
+            },
+          ],
         ],
-      ],
+      ),
     );
   }
 
   Widget? _pie() {
-    if (!_gestiona || _resumen == null) return null;
-    if (_pestana == 1) {
-      return PieBoton(
-        texto: _planCambiado ? 'Guardar plan' : 'Plan guardado',
-        icono: Icons.save_rounded,
-        cargando: _guardando,
-        onPressed: _planCambiado ? _guardarPlan : null,
-      );
-    }
-    if (_pestana == 2) {
-      return PieBoton(
-        texto: 'Guardar metas',
-        icono: Icons.save_rounded,
-        cargando: _guardando,
-        onPressed: _guardarMetas,
-      );
-    }
-    return null;
-  }
-
-  Widget _resumenSocio(ResumenNutricion r) {
-    final p = r.perfil;
-    return PortadaNutricion(
-      foto: FotosNutricion.mesa,
-      icono: Icons.local_fire_department_rounded,
-      chip: 'Racha ${r.racha.actual} · récord ${r.racha.mejor}',
-      alto: 150,
-      titulo: [
-        p.alturaCm == null ? 'Sin altura' : '${p.alturaCm!.round()} cm',
-        if (p.peso != null) '${p.peso} kg',
-      ].join(' · '),
-      detalle: [
-        if (p.imc != null) 'IMC ${p.imc} (${p.categoriaImc})',
-        PerfilNutricion.objetivos[p.objetivo] ?? '',
-        '${r.racha.diasCumplidos} de ${r.racha.diasConRegistro} días cumplidos',
-      ].join(' · '),
+    if (!_gestiona || _resumen == null || _pestana != 0) return null;
+    return PieBoton(
+      texto: _sinGuardar || _resumen!.plan == null
+          ? 'Guardar y publicar'
+          : 'Plan publicado',
+      icono: Icons.publish_rounded,
+      cargando: _guardando,
+      onPressed: _sinGuardar || _resumen!.plan == null ? _guardarPlan : null,
     );
   }
 
-  List<Widget> _comidas(ResumenNutricion r) {
+  Widget _ficha(ResumenNutricion r) {
+    final p = r.perfil;
+    final objetivo = ObjetivoPlan.de(
+      r.plan?.objetivo ?? ObjetivoPlan.desdePerfil(p.objetivo),
+    );
+    return PortadaNutricion(
+      foto: FotosNutricion.mesa,
+      icono: objetivo?.icono ?? Icons.restaurant_rounded,
+      chip: objetivo?.texto ?? 'Nutrición',
+      alto: 150,
+      titulo: [
+        if (p.peso != null)
+          p.pesoObjetivo == null
+              ? '${p.peso} kg'
+              : '${p.peso} → ${p.pesoObjetivo} kg',
+        if (p.alturaCm != null) '${p.alturaCm!.round()} cm',
+      ].join(' · ').ifEmpty('Sin peso ni estatura'),
+      detalle: [
+        if (p.edad != null) '${p.edad} años',
+        if (p.imc != null) 'IMC ${p.imc} (${p.categoriaImc})',
+        if (p.codigo != null) 'DNI ${p.codigo}',
+      ].join(' · '),
+      pie: [
+        DatoPie(
+          icono: Icons.local_fire_department_rounded,
+          valor: '${r.racha.actual} días',
+          pie: 'racha · récord ${r.racha.mejor}',
+        ),
+        if (p.grasaPct != null)
+          DatoPie(
+            icono: Icons.water_drop_rounded,
+            valor: '${p.grasaPct} %',
+            pie: 'grasa',
+          ),
+      ],
+    );
+  }
+
+  List<Widget> _pestanaPlan(ResumenNutricion r) {
+    final guardado = r.plan;
+    final objetivo = ObjetivoPlan.de(_plan.objetivo);
+    final puedeCompartir =
+        guardado != null &&
+        !_sinGuardar &&
+        telefonoWhatsApp(r.perfil.telefono) != null;
+    if (!_gestiona && guardado == null) {
+      return const [
+        VacioApp(
+          icono: Icons.no_food_rounded,
+          titulo: 'Sin plan asignado',
+          texto: 'No tienes permiso para asignar planes.',
+        ),
+      ];
+    }
+    return [
+      if (_gestiona) ...[
+        Row(
+          children: [
+            Expanded(
+              child: _BotonAccion(
+                icono: Icons.library_books_rounded,
+                texto: 'Usar plan general',
+                onTap: _guardando ? null : _usarPlanGeneral,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _BotonAccion(
+                icono: Icons.auto_awesome_rounded,
+                texto: 'Generar dieta',
+                onTap: _guardando ? null : _generar,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppEspaciado.md),
+      ],
+      if (guardado?.origenNombre != null) ...[
+        Text(
+          'Copiado del plan general «${guardado?.origenNombre}»',
+          style: const TextStyle(
+            fontSize: 12.5,
+            color: AppColores.textoSecundario,
+          ),
+        ),
+        const SizedBox(height: AppEspaciado.sm),
+      ],
+      if (_sinGuardar) ...[
+        TarjetaPlana(
+          color: AppColores.advertencia.withValues(alpha: 0.08),
+          colorBorde: AppColores.advertencia.withValues(alpha: 0.4),
+          padding: const EdgeInsets.all(12),
+          child: const Row(
+            children: [
+              Icon(Icons.info_outline_rounded, color: AppColores.advertencia),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Cambios sin guardar: el socio aún ve el plan anterior.',
+                  style: TextStyle(fontSize: 12.5),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppEspaciado.md),
+      ],
+      TextField(
+        controller: _nombrePlan,
+        readOnly: !_gestiona,
+        onChanged: (_) => _marcar(),
+        textCapitalization: TextCapitalization.sentences,
+        decoration: const InputDecoration(labelText: 'Nombre del plan'),
+      ),
+      const SizedBox(height: AppEspaciado.sm),
+      Row(
+        children: [
+          Expanded(
+            child: DropdownButtonFormField<String>(
+              key: ValueKey('obj-${objetivo?.valor}'),
+              initialValue: objetivo?.valor,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Objetivo'),
+              items: [
+                for (final o in ObjetivoPlan.todos)
+                  DropdownMenuItem(value: o.valor, child: Text(o.texto)),
+              ],
+              onChanged: _gestiona
+                  ? (v) {
+                      setState(
+                        () => _plan = _planActual.copiar(objetivo: () => v),
+                      );
+                      _marcar();
+                    }
+                  : null,
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 120,
+            child: TextField(
+              controller: _kcalPlan,
+              readOnly: !_gestiona,
+              onChanged: (_) {
+                setState(() => _plan = _planActual);
+                _marcar();
+              },
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(labelText: 'kcal / día'),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: AppEspaciado.sm),
+      Row(
+        children: [
+          Expanded(
+            child: DropdownButtonFormField<int>(
+              key: ValueKey('dur-${_plan.duracionSemanas}'),
+              initialValue: _plan.duracionSemanas,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Duración'),
+              items: [
+                for (final s in {...duracionesSemanas, ?_plan.duracionSemanas})
+                  DropdownMenuItem(
+                    value: s,
+                    child: Text('$s semana${s == 1 ? '' : 's'}'),
+                  ),
+              ],
+              onChanged: _gestiona
+                  ? (v) {
+                      setState(
+                        () => _plan = _planActual.copiar(
+                          duracionSemanas: () => v,
+                        ),
+                      );
+                      _marcar();
+                    }
+                  : null,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: InkWell(
+              onTap: _gestiona ? _elegirInicio : null,
+              child: InputDecorator(
+                decoration: const InputDecoration(labelText: 'Inicio'),
+                child: Text(fechaCortaNutricion(_plan.fechaInicio)),
+              ),
+            ),
+          ),
+        ],
+      ),
+      if (_periodo != null) ...[
+        const SizedBox(height: 4),
+        Text(
+          _periodo!,
+          style: const TextStyle(
+            fontSize: 12,
+            color: AppColores.textoSecundario,
+          ),
+        ),
+      ],
+      const SizedBox(height: AppEspaciado.sm),
+      TextField(
+        controller: _notasPlan,
+        readOnly: !_gestiona,
+        maxLines: 2,
+        onChanged: (_) => _marcar(),
+        textCapitalization: TextCapitalization.sentences,
+        decoration: const InputDecoration(
+          labelText: 'Indicaciones para el socio',
+          hintText: 'Ej. Tomar 2 L de agua, evitar frituras',
+        ),
+      ),
+      const SizedBox(height: AppEspaciado.lg),
+      EditorPlanNutricion(
+        plan: _plan,
+        metasPerfil: _metasPerfil,
+        editable: _gestiona,
+        onCambio: (p) {
+          setState(
+            () => _plan = p.copiar(
+              nombre: _nombrePlan.text,
+              notas: _notasPlan.text,
+            ),
+          );
+          _marcar();
+        },
+      ),
+      if (puedeCompartir || (_gestiona && guardado != null)) ...[
+        const SizedBox(height: AppEspaciado.sm),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          children: [
+            if (puedeCompartir)
+              TextButton.icon(
+                onPressed: _compartir,
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFF15803D),
+                ),
+                icon: const Icon(Icons.chat_rounded),
+                label: const Text('Enviar el menú de hoy'),
+              ),
+            if (_gestiona && r.plan != null)
+              TextButton.icon(
+                onPressed: _guardando ? null : _quitarPlan,
+                style: TextButton.styleFrom(foregroundColor: AppColores.error),
+                icon: const Icon(Icons.delete_outline_rounded),
+                label: const Text('Quitar plan'),
+              ),
+          ],
+        ),
+      ],
+    ];
+  }
+
+  List<Widget> _loQueCome(ResumenNutricion r) {
     final consumos = r.consumosDe(isoFecha(_dia));
     return [
+      Row(
+        children: [
+          for (final d in [7, 14, 30]) ...[
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: ChipApp(
+                  texto: '$d días',
+                  activo: _rango == d,
+                  onTap: () => setState(() => _rango = d),
+                ),
+              ),
+            ),
+            if (d != 30) const SizedBox(width: 8),
+          ],
+        ],
+      ),
+      const SizedBox(height: AppEspaciado.md),
+      Text(
+        'Cumplió proteínas y grasas ${r.racha.diasCumplidos} de '
+        '${r.racha.diasConRegistro} días registrados. Racha: '
+        '${r.racha.actual} días (récord ${r.racha.mejor}).',
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 12.5,
+          color: AppColores.textoSecundario,
+        ),
+      ),
+      const SizedBox(height: AppEspaciado.md),
+      GraficosNutricion(resumen: r, dias: _rango),
+      const SizedBox(height: AppEspaciado.lg),
       CalendarioNutricion(
         resumen: r,
         seleccionado: _dia,
@@ -327,305 +690,31 @@ class _NutricionSocioAdminScreenState extends State<NutricionSocioAdminScreen> {
       PortadaDia(resumen: r, dia: _dia),
       const SizedBox(height: AppEspaciado.md),
       ComidasDelDia(consumos: consumos),
+      const SizedBox(height: AppEspaciado.md),
+      HistorialDias(resumen: r, dias: _rango),
     ];
   }
+}
 
-  List<Widget> _progreso(ResumenNutricion r) => [
-    PortadaNutricion(
-      foto: FotosApp.progreso,
-      icono: Icons.insights_rounded,
-      chip: 'Progreso',
-      alto: 140,
-      titulo: '${r.racha.actual} días de racha',
-      detalle: 'Récord: ${r.racha.mejor} días seguidos cumpliendo',
+extension on String {
+  String ifEmpty(String otro) => isEmpty ? otro : this;
+}
+
+/// Botón con ícono de las acciones del plan.
+class _BotonAccion extends StatelessWidget {
+  final IconData icono;
+  final String texto;
+  final VoidCallback? onTap;
+
+  const _BotonAccion({required this.icono, required this.texto, this.onTap});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 48,
+    child: OutlinedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icono, size: 19),
+      label: Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis),
     ),
-    const SizedBox(height: AppEspaciado.md),
-    Text(
-      'Cumplió proteínas y grasas ${r.racha.diasCumplidos} de '
-      '${r.racha.diasConRegistro} días registrados (últimos 90).',
-      textAlign: TextAlign.center,
-      style: const TextStyle(fontSize: 12.5, color: AppColores.textoSecundario),
-    ),
-    const SizedBox(height: AppEspaciado.md),
-    GraficosNutricion(resumen: r),
-    const SizedBox(height: AppEspaciado.md),
-    HistorialDias(resumen: r),
-  ];
-
-  List<Widget> _plan() {
-    final totales = sumarAportes(_items.map((i) => i.aporte));
-    final r = _resumen!;
-    return [
-      if (_gestiona) ...[
-        TextField(
-          controller: _nombrePlan,
-          onChanged: (_) => setState(() => _planCambiado = true),
-          decoration: const InputDecoration(labelText: 'Nombre del plan'),
-        ),
-        const SizedBox(height: AppEspaciado.sm),
-        TextField(
-          controller: _notasPlan,
-          maxLines: 2,
-          onChanged: (_) => setState(() => _planCambiado = true),
-          decoration: const InputDecoration(
-            labelText: 'Indicaciones para el socio',
-            hintText: 'Ej. Tomar 2 L de agua, evitar frituras',
-          ),
-        ),
-        const SizedBox(height: AppEspaciado.md),
-      ] else if (r.plan == null)
-        const VacioApp(
-          icono: Icons.no_food_rounded,
-          titulo: 'Sin plan asignado',
-          texto: 'No tienes permiso para asignar planes.',
-        ),
-      // Total del día del plan contra las metas.
-      TarjetaPlana(
-        child: Column(
-          children: [
-            for (final n in [
-              Nutriente.proteina,
-              Nutriente.grasa,
-              Nutriente.carbohidrato,
-              Nutriente.kcal,
-            ]) ...[
-              BarraMeta(
-                nutriente: n,
-                valor: totales[n.clave] ?? 0,
-                meta: r.meta(n.clave),
-              ),
-              const SizedBox(height: 10),
-            ],
-          ],
-        ),
-      ),
-      const SizedBox(height: AppEspaciado.md),
-      for (final t in TiempoComida.todos) ...[
-        PortadaNutricion(
-          foto: FotosNutricion.de(t.clave),
-          icono: t.icono,
-          chip: t.nombre,
-          alto: _gestiona ? 150 : 120,
-          titulo: _items.where((i) => i.tiempo == t.clave).isEmpty
-              ? 'Sin alimentos'
-              : Nutriente.kcal.formato(
-                  _items
-                      .where((i) => i.tiempo == t.clave)
-                      .fold<double>(0, (s, i) => s + (i.aporte['kcal'] ?? 0)),
-                ),
-          detalle:
-              '${_items.where((i) => i.tiempo == t.clave).length} alimento(s)',
-          accion: _gestiona
-              ? BotonFoto('Agregar', onTap: () => _agregarAlPlan(t.clave))
-              : null,
-        ),
-        const SizedBox(height: AppEspaciado.sm + 2),
-        if (_items.where((i) => i.tiempo == t.clave).isEmpty)
-          const SizedBox(height: AppEspaciado.sm)
-        else ...[
-          for (final i in _items.where((i) => i.tiempo == t.clave)) ...[
-            TarjetaAlimento(
-              alimento: i.alimento,
-              gramos: i.cantidadG,
-              onTap: _gestiona ? () => _editarItem(i) : null,
-              fin: _gestiona
-                  ? InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () => setState(() {
-                        _items.remove(i);
-                        _planCambiado = true;
-                      }),
-                      child: const Padding(
-                        padding: EdgeInsets.all(4),
-                        child: Icon(
-                          Icons.close_rounded,
-                          size: 20,
-                          color: AppColores.error,
-                        ),
-                      ),
-                    )
-                  : null,
-            ),
-            const SizedBox(height: AppEspaciado.sm + 2),
-          ],
-          const SizedBox(height: AppEspaciado.md),
-        ],
-      ],
-      if (_gestiona && r.plan != null)
-        Center(
-          child: TextButton.icon(
-            onPressed: _guardando ? null : _quitarPlan,
-            icon: const Icon(
-              Icons.delete_outline_rounded,
-              color: AppColores.error,
-            ),
-            label: const Text(
-              'Quitar plan',
-              style: TextStyle(color: AppColores.error),
-            ),
-          ),
-        ),
-    ];
-  }
-
-  List<Widget> _metasYPerfil(ResumenNutricion r) {
-    final p = r.perfil;
-    return [
-      const PortadaNutricion(
-        foto: FotosNutricion.metas,
-        icono: Icons.flag_rounded,
-        chip: 'Metas diarias',
-        alto: 130,
-        titulo: 'Perfil y metas',
-        detalle: 'Altura, objetivo y cuánto le toca de cada nutriente',
-      ),
-      const SizedBox(height: AppEspaciado.md),
-      TarjetaPlana(
-        onTap: _gestiona
-            ? () async {
-                if (await editarPerfilNutricion(
-                  context,
-                  perfil: p,
-                  miembroId: widget.miembroId,
-                )) {
-                  await _cargar();
-                }
-              }
-            : null,
-        child: Row(
-          children: [
-            const IconoSuave(Icons.accessibility_new_rounded),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    p.completo
-                        ? 'Altura ${p.alturaCm!.round()} cm'
-                        : 'Falta la altura',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: AppColores.textoPrincipal,
-                    ),
-                  ),
-                  Text(
-                    '${PerfilNutricion.objetivos[p.objetivo] ?? ''} · '
-                    '${PerfilNutricion.actividades[p.actividad] ?? ''}',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: AppColores.textoSecundario,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (_gestiona)
-              const Icon(Icons.edit_rounded, color: AppColores.textoSecundario),
-          ],
-        ),
-      ),
-      const SizedBox(height: AppEspaciado.md),
-      const Text(
-        'Las metas se calculan con peso, altura, edad y objetivo. Si escribes '
-        'una aquí, queda fija y ya no se recalcula.',
-        style: TextStyle(
-          fontSize: 12.5,
-          height: 1.35,
-          color: AppColores.textoSecundario,
-        ),
-      ),
-      const SizedBox(height: AppEspaciado.md),
-      for (final n in Nutriente.todos) ...[
-        Row(
-          children: [
-            Expanded(
-              flex: 5,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    n.nombre,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: AppColores.textoPrincipal,
-                    ),
-                  ),
-                  Text(
-                    switch (r.meta(n.clave)?.origen) {
-                      'personal' => 'Fijada por el entrenador',
-                      'auto' => 'Calculada',
-                      _ => 'Sin meta',
-                    },
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: AppColores.textoSecundario,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              flex: 4,
-              child: DropdownButton<String>(
-                value: _reglas[n.clave],
-                isExpanded: true,
-                underline: const SizedBox.shrink(),
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: AppColores.textoPrincipal,
-                ),
-                onChanged: _gestiona
-                    ? (v) => setState(() => _reglas[n.clave] = v!)
-                    : null,
-                items: [
-                  for (final regla in ['minimo', 'maximo', 'rango'])
-                    DropdownMenuItem(
-                      value: regla,
-                      child: Text(MetaNutricion.nombreRegla(regla)),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            SizedBox(
-              width: 92,
-              child: TextField(
-                controller: _metas[n.clave],
-                enabled: _gestiona,
-                textAlign: TextAlign.right,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-                ],
-                decoration: InputDecoration(
-                  isDense: true,
-                  suffixText: n.unidad,
-                  hintText: '—',
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-      ],
-      if (_gestiona) ...[
-        const SizedBox(height: AppEspaciado.sm),
-        Center(
-          child: TextButton.icon(
-            onPressed: _guardando
-                ? null
-                : () => _accion(
-                    () => _repo.restablecerMetas(widget.miembroId),
-                    'Se usan otra vez las metas calculadas',
-                  ),
-            icon: const Icon(Icons.restore_rounded),
-            label: const Text('Volver a las calculadas'),
-          ),
-        ),
-      ],
-    ];
-  }
+  );
 }

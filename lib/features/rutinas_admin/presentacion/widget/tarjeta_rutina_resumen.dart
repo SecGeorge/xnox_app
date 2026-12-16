@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
 import 'package:xnox_app/core/widgets/widgets_comunes.dart';
-import 'package:xnox_app/features/entrenamiento_funcional/dominio/motor_rutina.dart';
 import 'package:xnox_app/features/rutinas_admin/dominio/rutina_admin.dart';
 
 /// Tarjeta de una rutina en las listas del personal (rutinas generales y las
@@ -74,13 +73,18 @@ class TarjetaRutinaResumen extends StatelessWidget {
                           children: [
                             Icon(r.metodologia.icono, size: 14, color: r.metodologia.color),
                             const SizedBox(width: 4),
-                            Text(
-                              '${r.metodologia.texto}'
-                              '${r.duracionSeg != null ? ' · ~${formatoDuracion(r.duracionSeg!)}' : ''}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: r.metodologia.color,
+                            Flexible(
+                              child: Text(
+                                '${r.metodologia.texto}'
+                                // En la lista basta con los minutos: "~33 min" cabe en una línea.
+                                '${r.duracionSeg != null ? ' · ~${(r.duracionSeg! / 60).ceil()} min' : ''}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: r.metodologia.color,
+                                ),
                               ),
                             ),
                           ],

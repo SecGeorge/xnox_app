@@ -9,6 +9,7 @@ import 'package:xnox_app/core/servicios/voz_entrenamiento.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
 import 'package:xnox_app/core/widgets/dialogo_salir_entrenamiento.dart';
 import 'package:xnox_app/features/entrenamiento_funcional/dominio/metodologia.dart';
+import 'package:xnox_app/features/entrenamiento_funcional/dominio/hiit.dart';
 import 'package:xnox_app/features/entrenamiento_funcional/dominio/motor_rutina.dart';
 import 'package:xnox_app/core/widgets/imagen_red.dart';
 
@@ -560,6 +561,15 @@ class _EjecutarRutinaScreenState extends State<EjecutarRutinaScreen> {
 
   String _etiquetaFase(PasoRutina p) {
     if (_estado == _Estado.listo) return 'PREPÁRATE';
+    // Por lado: el paso dura el doble y a la mitad se cambia de lado.
+    if (p.fase == FasePaso.trabajo && (p.ejercicio?.porLado ?? false)) {
+      if (p.duracion == null) return '¡TRABAJO! · POR LADO';
+      return _transcurridoPaso < p.duracion! / 2 ? 'PRIMER LADO' : '¡CAMBIA DE LADO!';
+    }
+    // En HIIT el descanso es la recuperación entre intervalos.
+    if (p.metodologia.valor == Hiit.tipo && (p.fase == FasePaso.descanso || p.fase == FasePaso.descansoRonda)) {
+      return Hiit.etiquetaRecuperacion(p.recuperacion);
+    }
     return switch (p.fase) {
       FasePaso.trabajo => '¡TRABAJO!',
       FasePaso.emom => '¡ARRANCA EL MINUTO!',
@@ -692,6 +702,7 @@ class _EjecutarRutinaScreenState extends State<EjecutarRutinaScreen> {
           : imagenRed(
               url!,
               fit: BoxFit.cover,
+              cacheWidth: (tam * 3).ceil(),
               errorBuilder: (_, _, _) => Icon(
                 icono ?? _m.icono,
                 size: tam * 0.45,

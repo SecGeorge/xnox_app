@@ -171,6 +171,7 @@ class AlmacenRutinas {
               tempoSubidaSeg: e['tempo_subida_seg'] as int?,
               velocidad: e['velocidad'] as String?,
               rpe: e['rpe'] as int?,
+              porLado: (e['por_lado'] as int? ?? 0) == 1,
               unilateral: (e['unilateral'] as int? ?? 0) == 1,
               marcas: marcasPorEj[id] ?? [],
             ),
@@ -195,6 +196,7 @@ class AlmacenRutinas {
               tiempoLimiteSeg: d['tiempo_limite_seg'] as int?,
               intervaloSeg: d['intervalo_seg'] as int?,
               descansoBloqueSeg: d['descanso_bloque_seg'] as int?,
+              recuperacion: d['recuperacion'] as String?,
               ejercicios: ejPorDia[id] ?? [],
             ),
           );
@@ -784,6 +786,7 @@ class AlmacenRutinas {
         'tiempo_limite_seg': dia.tiempoLimiteSeg,
         'intervalo_seg': dia.intervaloSeg,
         'descanso_bloque_seg': dia.descansoBloqueSeg,
+        'recuperacion': dia.recuperacion,
       };
       int diaId;
       if (porClave.containsKey(clave)) {
@@ -879,6 +882,7 @@ class AlmacenRutinas {
         'tempo_subida_seg': ej.tempoSubidaSeg,
         'velocidad': ej.velocidad,
         'rpe': ej.rpe,
+        'por_lado': ej.porLado ? 1 : 0,
         if (propia) 'unilateral': ej.unilateral ? 1 : 0,
         'orden': orden,
       };
@@ -891,7 +895,13 @@ class AlmacenRutinas {
           whereArgs: [porClave[clave]],
         );
       } else {
-        await txn.insert('ejercicio', {'dia_id': diaId, ...datos});
+        // Un ejercicio nuevo "por lado" del gimnasio arranca como unilateral
+        // (registra cada lado); después manda la preferencia del socio.
+        await txn.insert('ejercicio', {
+          'dia_id': diaId,
+          if (!propia && ej.porLado) 'unilateral': 1,
+          ...datos,
+        });
       }
     }
 
@@ -1159,6 +1169,7 @@ class AlmacenRutinas {
           'tiempo_limite_seg': d['tiempo_limite_seg'],
           'intervalo_seg': d['intervalo_seg'],
           'descanso_bloque_seg': d['descanso_bloque_seg'],
+          'recuperacion': d['recuperacion'],
           'ejercicios': [
             for (final e in await db.query(
               'ejercicio',
@@ -1181,6 +1192,7 @@ class AlmacenRutinas {
                 'tempo_subida_seg': e['tempo_subida_seg'],
                 'velocidad': e['velocidad'],
                 'rpe': e['rpe'],
+                'por_lado': e['por_lado'],
                 'unilateral': e['unilateral'],
               },
           ],
@@ -1250,6 +1262,7 @@ class AlmacenRutinas {
             tiempoLimiteSeg: _entero(d['tiempo_limite_seg']),
             intervaloSeg: _entero(d['intervalo_seg']),
             descansoBloqueSeg: _entero(d['descanso_bloque_seg']),
+            recuperacion: _texto(d['recuperacion']),
             ejercicios: [
               for (final e in _lista(d['ejercicios']))
                 Ejercicio(
@@ -1268,6 +1281,7 @@ class AlmacenRutinas {
                   tempoSubidaSeg: _entero(e['tempo_subida_seg']),
                   velocidad: _texto(e['velocidad']),
                   rpe: _entero(e['rpe']),
+                  porLado: _entero(e['por_lado']) == 1,
                   unilateral: _entero(e['unilateral']) == 1,
                 ),
             ],

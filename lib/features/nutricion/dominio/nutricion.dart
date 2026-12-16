@@ -11,6 +11,10 @@ double _num(dynamic v) => double.tryParse('${v ?? ''}') ?? 0;
 double? _numONull(dynamic v) =>
     v == null || '$v'.isEmpty ? null : double.tryParse('$v');
 int? _entONull(dynamic v) => v == null ? null : int.tryParse('$v');
+String? _textoONull(dynamic v) {
+  final t = '${v ?? ''}'.trim();
+  return t.isEmpty ? null : t;
+}
 
 /// Un nutriente: clave del backend, nombre y unidad.
 class Nutriente {
@@ -69,29 +73,62 @@ class TiempoComida {
   final String nombre;
   final IconData icono;
 
-  const TiempoComida(this.clave, this.nombre, this.icono);
+  /// Hora sugerida en un plan (la misma del web).
+  final String hora;
+
+  const TiempoComida(this.clave, this.nombre, this.icono, [this.hora = '']);
 
   static const desayuno = TiempoComida(
     'desayuno',
     'Desayuno',
     Icons.free_breakfast_rounded,
+    '07:00',
+  );
+  static const mediaManana = TiempoComida(
+    'media_manana',
+    'Media mañana',
+    Icons.apple_rounded,
+    '10:30',
   );
   static const almuerzo = TiempoComida(
     'almuerzo',
     'Almuerzo',
     Icons.lunch_dining_rounded,
+    '13:30',
   );
-  static const cena = TiempoComida('cena', 'Cena', Icons.dinner_dining_rounded);
+  static const mediaTarde = TiempoComida(
+    'media_tarde',
+    'Media tarde',
+    Icons.local_cafe_rounded,
+    '17:00',
+  );
+  static const cena = TiempoComida(
+    'cena',
+    'Cena',
+    Icons.dinner_dining_rounded,
+    '20:00',
+  );
   static const aperitivo = TiempoComida(
     'aperitivo',
     'Aperitivos',
     Icons.cookie_rounded,
   );
 
+  /// Las del diario del socio.
   static const todos = [desayuno, almuerzo, cena, aperitivo];
 
+  /// Las de un plan, en orden del día (como TIEMPOS en el web).
+  static const plan = [
+    desayuno,
+    mediaManana,
+    almuerzo,
+    mediaTarde,
+    cena,
+    aperitivo,
+  ];
+
   static TiempoComida de(String clave) =>
-      todos.firstWhere((t) => t.clave == clave, orElse: () => aperitivo);
+      plan.firstWhere((t) => t.clave == clave, orElse: () => aperitivo);
 
   /// El que toca según la hora: así al agregar ya viene elegido.
   static TiempoComida segunHora([DateTime? ahora]) {
@@ -349,6 +386,14 @@ class PerfilNutricion {
   final double? peso;
   final double? imc;
 
+  // Seguimiento (solo llega al personal, con `detalle`).
+  final double? pesoObjetivo;
+  final String? proximaEvaluacion;
+  final double? grasaPct;
+  final double? masaMuscularKg;
+  final String? telefono;
+  final String? imagen;
+
   const PerfilNutricion({
     required this.miembroId,
     required this.nombre,
@@ -360,6 +405,12 @@ class PerfilNutricion {
     this.actividad = 2,
     this.peso,
     this.imc,
+    this.pesoObjetivo,
+    this.proximaEvaluacion,
+    this.grasaPct,
+    this.masaMuscularKg,
+    this.telefono,
+    this.imagen,
   });
 
   factory PerfilNutricion.desdeJson(Map<String, dynamic> j) => PerfilNutricion(
@@ -373,6 +424,12 @@ class PerfilNutricion {
     actividad: _entONull(j['actividad']) ?? 2,
     peso: _numONull(j['peso']),
     imc: _numONull(j['imc']),
+    pesoObjetivo: _numONull(j['peso_objetivo']),
+    proximaEvaluacion: _textoONull(j['proxima_evaluacion']),
+    grasaPct: _numONull(j['grasa_pct']),
+    masaMuscularKg: _numONull(j['masa_muscular_kg']),
+    telefono: _textoONull(j['telefono']),
+    imagen: _textoONull(j['imagen']),
   );
 
   /// Sin altura no se pueden calcular las metas.
@@ -401,12 +458,16 @@ class PerfilNutricion {
 /// Alimento del plan que asignó el entrenador.
 class ItemPlan {
   final int? id;
+
+  /// 1 (lunes) a 7 (domingo); null = todos los días.
+  final int? dia;
   final String tiempo;
   final double cantidadG;
   final Alimento alimento;
 
   const ItemPlan({
     this.id,
+    this.dia,
     required this.tiempo,
     required this.cantidadG,
     required this.alimento,
@@ -414,33 +475,63 @@ class ItemPlan {
 
   factory ItemPlan.desdeJson(Map<String, dynamic> j) => ItemPlan(
     id: _entONull(j['id']),
+    dia: _entONull(j['dia']),
     tiempo: '${j['tiempo']}',
     cantidadG: _num(j['cantidad_g']),
     alimento: Alimento.desdeJson(Map<String, dynamic>.from(j['alimento'])),
   );
 
-  ItemPlan copiar({double? cantidadG}) => ItemPlan(
+  /// [dia] se pasa como función para poder dejarlo en null.
+  ItemPlan copiar({double? cantidadG, int? Function()? dia}) => ItemPlan(
     id: id,
+    dia: dia == null ? this.dia : dia(),
     tiempo: tiempo,
     cantidadG: cantidadG ?? this.cantidadG,
     alimento: alimento,
   );
 
+  /// Lo que esperan los SP: `{dia, tiempo, alimento_id, cantidad_g}`.
+  Map<String, dynamic> aJson() => {
+    'dia': dia,
+    'tiempo': tiempo,
+    'alimento_id': alimento.id,
+    'cantidad_g': cantidadG,
+  };
+
   Map<String, double> get aporte => alimento.aporte(cantidadG);
 }
 
 class PlanNutricion {
+  final int? id;
   final String nombre;
   final String? notas;
   final List<ItemPlan> items;
 
+  // Lo que arma el personal en el web (y ahora en la app).
+  final String? objetivo;
+  final int? duracionSemanas;
+  final String? fechaInicio;
+  final double? kcalObjetivo;
+  final String? origenNombre;
+
+  /// `config` tal cual llega: horarios, nombres, preferencias y metas.
+  final Map<String, dynamic> config;
+
   const PlanNutricion({
+    this.id,
     required this.nombre,
     this.notas,
     this.items = const [],
+    this.objetivo,
+    this.duracionSemanas,
+    this.fechaInicio,
+    this.kcalObjetivo,
+    this.origenNombre,
+    this.config = const {},
   });
 
   factory PlanNutricion.desdeJson(Map<String, dynamic> j) => PlanNutricion(
+    id: _entONull(j['id']),
     nombre: '${j['nombre'] ?? 'Plan de alimentación'}',
     notas: (j['notas'] ?? '').toString().trim().isEmpty
         ? null
@@ -449,6 +540,14 @@ class PlanNutricion {
       for (final i in (j['items'] as List?) ?? const [])
         ItemPlan.desdeJson(Map<String, dynamic>.from(i)),
     ],
+    objetivo: _textoONull(j['objetivo']),
+    duracionSemanas: _entONull(j['duracion_semanas']),
+    fechaInicio: _textoONull(j['fecha_inicio']),
+    kcalObjetivo: _numONull(j['kcal_objetivo']),
+    origenNombre: _textoONull(j['origen_nombre']),
+    config: j['config'] is Map
+        ? Map<String, dynamic>.from(j['config'])
+        : const {},
   );
 
   List<ItemPlan> de(String tiempo) =>
@@ -552,6 +651,10 @@ class ResumenNutricion {
   final List<DiaNutricion> dias;
   final RachaNutricion racha;
 
+  /// Controles (peso, grasa…), solo con `con_dias`. Del más nuevo al más
+  /// antiguo, como llegan.
+  final List<EvaluacionNutricion> evaluaciones;
+
   const ResumenNutricion({
     required this.desde,
     required this.hasta,
@@ -561,6 +664,7 @@ class ResumenNutricion {
     required this.consumos,
     required this.dias,
     required this.racha,
+    this.evaluaciones = const [],
   });
 
   factory ResumenNutricion.desdeJson(Map<String, dynamic> j) =>
@@ -588,6 +692,10 @@ class ResumenNutricion {
         racha: j['racha'] is Map
             ? RachaNutricion.desdeJson(Map<String, dynamic>.from(j['racha']))
             : const RachaNutricion(),
+        evaluaciones: [
+          for (final e in (j['evaluaciones'] as List?) ?? const [])
+            EvaluacionNutricion.desdeJson(Map<String, dynamic>.from(e)),
+        ],
       );
 
   MetaNutricion? meta(String clave) {
@@ -606,6 +714,45 @@ class ResumenNutricion {
     }
     return null;
   }
+}
+
+/// Un control del socio: lo registró el personal ('control') o salió de
+/// Mis medidas en la app ('app').
+class EvaluacionNutricion {
+  final int id;
+  final String origen;
+  final String fecha;
+  final double? peso;
+  final double? grasaPct;
+  final double? masaMuscularKg;
+  final double? cinturaCm;
+  final String? observacion;
+
+  const EvaluacionNutricion({
+    required this.id,
+    required this.origen,
+    required this.fecha,
+    this.peso,
+    this.grasaPct,
+    this.masaMuscularKg,
+    this.cinturaCm,
+    this.observacion,
+  });
+
+  factory EvaluacionNutricion.desdeJson(Map<String, dynamic> j) =>
+      EvaluacionNutricion(
+        id: int.tryParse('${j['id']}') ?? 0,
+        origen: '${j['origen'] ?? 'control'}',
+        fecha: '${j['fecha'] ?? ''}'.split(' ').first,
+        peso: _numONull(j['peso']),
+        grasaPct: _numONull(j['grasa_pct']),
+        masaMuscularKg: _numONull(j['masa_muscular_kg']),
+        cinturaCm: _numONull(j['cintura_cm']),
+        observacion: _textoONull(j['observacion']),
+      );
+
+  /// Solo los controles del personal se pueden borrar.
+  bool get borrable => origen == 'control';
 }
 
 Map<String, double> sumarAportes(Iterable<Map<String, double>> aportes) {

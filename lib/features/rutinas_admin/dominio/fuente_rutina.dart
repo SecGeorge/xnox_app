@@ -92,6 +92,7 @@ class FuenteRutinaLocal implements FuenteRutina {
             tiempoLimiteSeg: d.tiempoLimiteSeg,
             intervaloSeg: d.intervaloSeg,
             descansoBloqueSeg: d.descansoBloqueSeg,
+            recuperacion: d.recuperacion,
             ejercicios: [
               for (final e in d.ejercicios)
                 EjercicioAdmin(
@@ -105,6 +106,7 @@ class FuenteRutinaLocal implements FuenteRutina {
                   tempoSubidaSeg: e.tempoSubidaSeg,
                   velocidad: e.velocidad,
                   rpe: e.rpe,
+                  porLado: e.porLado,
                   observaciones: e.observaciones,
                   catalogoId: e.catalogoId,
                   imagenUrl: e.imagenUrl,
@@ -153,6 +155,7 @@ class FuenteRutinaLocal implements FuenteRutina {
               tiempoLimiteSeg: d.tiempoLimiteSeg,
               intervaloSeg: d.intervaloSeg,
               descansoBloqueSeg: d.descansoBloqueSeg,
+              recuperacion: d.recuperacion,
               ejercicios: [
                 for (final e in d.ejercicios)
                   Ejercicio(
@@ -171,6 +174,7 @@ class FuenteRutinaLocal implements FuenteRutina {
                     tempoSubidaSeg: e.tempoSubidaSeg,
                     velocidad: e.velocidad,
                     rpe: e.rpe,
+                    porLado: e.porLado,
                     unilateral: e.unilateral,
                   ),
               ],

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:xnox_app/core/network/http_service.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
 import 'package:xnox_app/core/widgets/widgets_comunes.dart';
 import 'package:xnox_app/features/login/dominio/entidades/sucursal.dart';
 import 'package:xnox_app/features/login/presentacion/controlador/controlador_registro.dart';
+import 'package:xnox_app/features/autoregistro/datos/repositorio_autoregistro.dart';
 
 /// Formulario de registro para nuevos clientes: solo DNI y contraseña.
 class RegistroClienteScreen extends StatefulWidget {
@@ -115,6 +118,21 @@ class _RegistroClienteScreenState extends State<RegistroClienteScreen> {
 
     // Si se creó la cuenta, volvemos al login para iniciar sesión.
     if (result.success) Navigator.of(context).pop();
+  }
+
+  /// Quien aún no es socio se inscribe en el formulario del gimnasio (el
+  /// mismo del QR de recepción): queda pendiente hasta que confirmen su pago.
+  Future<void> _inscribirse() async {
+    final sede = _sucursalSeleccionada;
+    if (sede == null) {
+      setState(() => _sucursalesError = 'Elige tu sucursal para inscribirte');
+      return;
+    }
+    final url = RepositorioAutoregistro.urlFormulario(HttpService().rutaActual, sede.id);
+    final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      mostrarMensaje(context, 'No se pudo abrir el formulario', tipo: TipoMensaje.error);
+    }
   }
 
   @override
@@ -277,6 +295,30 @@ class _RegistroClienteScreenState extends State<RegistroClienteScreen> {
                     'Ya tengo cuenta · Iniciar sesión',
                     style: TextStyle(color: AppColores.acento),
                   ),
+                ),
+              ),
+              const SizedBox(height: AppEspaciado.lg),
+              const Divider(),
+              const SizedBox(height: AppEspaciado.sm),
+              const Text(
+                '¿Aún no eres socio?',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 2),
+              const Text(
+                'Inscríbete, elige tu plan y paga. Recepción confirma tu pago y registra tu huella.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: AppColores.textoSecundario),
+              ),
+              const SizedBox(height: AppEspaciado.sm),
+              OutlinedButton.icon(
+                onPressed: _inscribirse,
+                icon: const Icon(Icons.how_to_reg_rounded),
+                label: const Text('Inscribirme en el gimnasio'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(46),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 ),
               ),
             ],

@@ -19,10 +19,18 @@ class BuscarAlimentoScreen extends StatefulWidget {
   final String? tiempo;
   final String textoBoton;
 
+  /// Falso cuando la comida ya está decidida (p. ej. al armar un plan).
+  final bool elegirTiempo;
+
+  /// Título de la portada antes de buscar.
+  final String pregunta;
+
   const BuscarAlimentoScreen({
     super.key,
     this.tiempo,
     this.textoBoton = 'Agregar',
+    this.elegirTiempo = true,
+    this.pregunta = '¿Qué comiste?',
   });
 
   @override
@@ -137,6 +145,7 @@ class _BuscarAlimentoScreenState extends State<BuscarAlimentoScreen> {
       alimento,
       tiempo: widget.tiempo,
       textoBoton: widget.textoBoton,
+      elegirTiempo: widget.elegirTiempo,
     );
     if (eleccion == null || !mounted) return;
     Navigator.pop(context, eleccion);
@@ -186,7 +195,7 @@ class _BuscarAlimentoScreenState extends State<BuscarAlimentoScreen> {
               widget.tiempo ?? TiempoComida.segunHora().clave,
             ).nombre,
             alto: 160,
-            titulo: '¿Qué comiste?',
+            titulo: widget.pregunta,
             detalle: 'Escribe arriba o escanea el código del empaque',
             accion: BotonFoto(
               'Escanear código',

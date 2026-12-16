@@ -45,8 +45,10 @@ class HttpService {
     _dio.interceptors.add(_cookieManager);
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) {
-        // Ensure we send JSON as default
-        options.contentType = Headers.jsonContentType;
+        // JSON por defecto; las subidas de archivos van como multipart.
+        if (options.data is! FormData) {
+          options.contentType = Headers.jsonContentType;
+        }
         return handler.next(options);
       },
       onError: (DioException e, handler) async {
@@ -191,10 +193,22 @@ class HttpService {
     }
   }
 
-  Future<dynamic> registrar(Map<String, dynamic> datos, String ruta) async {
+  /// [espera] alarga el tiempo de respuesta para las operaciones lentas
+  /// (subir una foto, hablar con Meta); por defecto son 10 s.
+  Future<dynamic> registrar(
+    Map<String, dynamic> datos,
+    String ruta, {
+    Duration? espera,
+  }) async {
     if (!await hayInternet()) return _respuestaSinConexion();
     try {
-      final response = await _dio.post(ruta, data: datos);
+      final response = await _dio.post(
+        ruta,
+        data: datos,
+        options: espera == null
+            ? null
+            : Options(sendTimeout: espera, receiveTimeout: espera),
+      );
       return response.data;
     } on DioException catch (e) {
       return _handleError(e);
@@ -231,6 +245,44 @@ class HttpService {
       );
       return response.data;
     } on DioException catch (e) {
+      return _handleError(e);
+    }
+  }
+
+  /// Sube un archivo grande (un video) avisando el avance con
+  /// [alProgreso] (0..1). [espera] es el tiempo máximo para enviarlo.
+  Future<dynamic> subirConProgreso(
+    FormData formData,
+    String ruta, {
+    void Function(double avance)? alProgreso,
+    Duration espera = const Duration(minutes: 30),
+  }) async {
+    if (!await hayInternet()) return _respuestaSinConexion();
+    try {
+      final response = await _dio.post(
+        ruta,
+        data: formData,
+        options: Options(
+          contentType: 'multipart/form-data',
+          sendTimeout: espera,
+          receiveTimeout: const Duration(minutes: 3),
+        ),
+        onSendProgress: alProgreso == null
+            ? null
+            : (enviado, total) {
+                if (total > 0) alProgreso(enviado / total);
+              },
+      );
+      return response.data;
+    } on DioException catch (e) {
+      // El hosting corta los cuerpos demasiado grandes con un 413 sin JSON.
+      if (e.response?.statusCode == 413) {
+        return {
+          'resultado': false,
+          'error':
+              'El servidor no aceptó un video tan pesado. Compártelo más liviano (720p suele bastar).',
+        };
+      }
       return _handleError(e);
     }
   }
