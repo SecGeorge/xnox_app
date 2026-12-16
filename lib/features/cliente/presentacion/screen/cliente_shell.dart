@@ -12,6 +12,8 @@ import 'package:xnox_app/features/cliente/presentacion/screen/cliente_publicidad
 import 'package:xnox_app/features/cliente/presentacion/screen/inicio_cliente_screen.dart';
 import 'package:xnox_app/features/cliente/presentacion/screen/membresia_screen.dart';
 import 'package:xnox_app/features/cliente/presentacion/screen/mis_datos_screen.dart';
+import 'package:xnox_app/features/cliente/presentacion/screen/mi_biometrico_screen.dart';
+import 'package:xnox_app/features/cliente/datos/repositorio_biometrico_socio.dart';
 import 'package:xnox_app/features/cliente/presentacion/widget/modal_vencimiento.dart';
 import 'package:xnox_app/features/publicidad/dominio/entidades/publicidad.dart';
 import 'package:xnox_app/features/publicidad/presentacion/controlador/controlador_publicidad.dart';
@@ -69,10 +71,15 @@ class _ClienteShellState extends State<ClienteShell> {
   /// sigue estando aquí. El backend solo devuelve los de los últimos 7 días.
   int _avisosPendientes = 0;
 
+  /// El gimnasio deja que el socio registre su huella o rostro desde la app
+  /// (lo decide el administrador en el web). Sin permiso no sale la opción.
+  bool _biometricoPermitido = false;
+
   @override
   void initState() {
     super.initState();
     _cargarAvisos();
+    _cargarPermisoBiometrico();
     ControladorFotoPerfil.instancia.cargar();
   }
 
@@ -84,6 +91,23 @@ class _ClienteShellState extends State<ClienteShell> {
     } catch (_) {
       // Silencioso: que falle el contador no debe estorbar al resto de la app.
     }
+  }
+
+  Future<void> _cargarPermisoBiometrico() async {
+    try {
+      final opciones = await RepositorioBiometricoSocio().opciones();
+      if (!mounted) return;
+      setState(() => _biometricoPermitido = opciones.permitido);
+    } catch (_) {
+      // Silencioso: sin respuesta, simplemente no se ofrece.
+    }
+  }
+
+  Future<void> _abrirBiometrico() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const MiBiometricoScreen()),
+    );
+    await _cargarPermisoBiometrico();
   }
 
   /// Abre la lista de avisos y refresca el contador al volver, porque el socio
@@ -318,6 +342,8 @@ class _ClienteShellState extends State<ClienteShell> {
   /// Menú "Más": perfil del socio, accesos en tarjetas y cerrar sesión.
   Future<void> _abrirMenuMas() async {
     final prefs = await SharedPreferences.getInstance();
+    // Por si el administrador lo cambió en el web: vale para la próxima vez.
+    _cargarPermisoBiometrico();
     final nombreCompleto = (prefs.getString('nombreCliente') ?? '').trim();
     final usuario = (prefs.getString('usuarioNombre') ?? '').trim();
     if (!mounted) return;
@@ -439,6 +465,15 @@ class _ClienteShellState extends State<ClienteShell> {
                       'Salud, seguro y contacto de emergencia',
                       () => ir(_abrirMisDatos),
                     ),
+                    if (_biometricoPermitido) ...[
+                      Divider(height: 1, indent: 64, color: AppColores.borde),
+                      _filaMas(
+                        Icons.fingerprint_rounded,
+                        'Huella y rostro',
+                        'Regístrate en el equipo de entrada',
+                        () => ir(_abrirBiometrico),
+                      ),
+                    ],
                     Divider(height: 1, indent: 64, color: AppColores.borde),
                     _filaMas(
                       Icons.notifications_rounded,
