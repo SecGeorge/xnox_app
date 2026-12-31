@@ -3,13 +3,66 @@
 # No tiene `triggering`: solo compila cuando se inicia a mano desde Codemagic,
 # para no gastar los minutos gratis en cada push.
 #
-# Aquí no va ninguna clave. Lo que debe existir en Codemagic con ESTOS nombres:
+# Aquí no va ninguna clave. `ios-prueba` no necesita nada. Para `ios-testflight`
+# debe existir en Codemagic, con ESTOS nombres:
 #   - integración de App Store Connect: codemagic-xnox
 #   - grupo de variables: ios_config
 #       APP_STORE_APPLE_ID     Apple ID numérico de la app en App Store Connect
 #       FIREBASE_IOS_API_KEY   API_KEY de GoogleService-Info.plist
 #       FIREBASE_IOS_APP_ID    GOOGLE_APP_ID de GoogleService-Info.plist
 workflows:
+  # Prueba SIN cuenta de Apple: comprueba que la app compila para iPhone y la
+  # abre en un simulador. No firma, no sube nada y no usa ninguna clave.
+  ios-prueba:
+    name: iOS prueba sin firma
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      flutter: 3.47.0
+      xcode: "26.6"
+      cocoapods: default
+    scripts:
+      - name: Paquetes de Flutter
+        script: |
+          set -e
+          flutter precache --ios
+          flutter pub get
+      - name: Análisis
+        script: flutter analyze --no-fatal-infos
+      - name: Pruebas
+        script: flutter test
+      - name: Pods
+        script: |
+          set -e
+          cd ios
+          pod install
+      - name: Compilar para iPhone sin firmar
+        script: flutter build ios --release --no-codesign
+      - name: Compilar para el simulador
+        script: |
+          set -e
+          flutter build ios --simulator --debug
+          mkdir -p prueba_ios
+          ditto -c -k --keepParent build/ios/iphonesimulator/Runner.app prueba_ios/simulador.zip
+      - name: Abrir en el simulador y tomar captura
+        script: |
+          set -e
+          ID=$(xcrun simctl list devices available | grep -E "^ +iPhone" | grep -oE "[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}" | head -1)
+          if [ -z "$ID" ]; then
+            echo "No hay ningún simulador de iPhone disponible"
+            exit 1
+          fi
+          xcrun simctl bootstatus "$ID" -b
+          xcrun simctl install "$ID" build/ios/iphonesimulator/Runner.app
+          xcrun simctl launch "$ID" com.xnoxsoft.app
+          sleep 40
+          xcrun simctl io "$ID" screenshot prueba_ios/captura.png
+          # Si la app se cerró sola, esto falla y la compilación queda en rojo.
+          xcrun simctl spawn "$ID" launchctl list | grep com.xnoxsoft.app
+    artifacts:
+      - prueba_ios/*
+      - /tmp/xcodebuild_logs/*.log
+
   ios-testflight:
     name: iOS TestFlight
     instance_type: mac_mini_m2

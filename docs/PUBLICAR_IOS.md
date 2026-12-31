@@ -28,6 +28,17 @@ Deben coincidir letra por letra con `codemagic.yaml`.
 | Variable | `FIREBASE_IOS_APP_ID` | Grupo `ios_config` |
 | Flujo | `iOS TestFlight` | Codemagic, al iniciar la compilación |
 
+## Paso 0. Probar Codemagic sin cuenta de Apple
+
+Comprueba que la app compila para iPhone antes de pagar nada:
+
+1. Entra a <https://codemagic.io/signup> con tu cuenta de GitHub y elige la **cuenta personal**.
+2. Agrega la app desde GitHub, repositorio `xnox_app`, tipo Flutter, y elige usar `codemagic.yaml`.
+3. **Start new build**: rama `ios-release`, flujo `iOS prueba sin firma`.
+4. Si termina en verde, abre `captura.png` en los artefactos: es la app abierta en un iPhone simulado.
+
+No firma ni sube nada, y no necesita claves. Gasta minutos del plan gratis. No sirve para instalar la app en un iPhone real ni para probar notificaciones o cámara: eso requiere los pasos siguientes.
+
 ## Paso 1. Apple Developer
 
 En <https://developer.apple.com/account>:
