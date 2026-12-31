@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:xnox_app/core/widgets/dialogo_cerrar_sesion.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:xnox_app/core/legal/enlaces_legales.dart';
 import 'package:xnox_app/core/network/http_service.dart';
 import 'package:xnox_app/core/permisos/permisos.dart';
 import 'package:xnox_app/core/servicios/servicio_notificaciones.dart';
@@ -1279,6 +1282,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildSettingsView() {
     void ir(Widget pantalla) =>
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => pantalla));
+    final conLectorPagos =
+        Platform.isAndroid && _permisos.tiene(PermisosMovil.lectorPagos);
     final negocio = _permisos.tiene(PermisosMovil.ajustesNegocio);
     return SafeArea(
       child: ListView(
@@ -1336,7 +1341,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ]),
           if (negocio ||
               _permisos.tiene(PermisosMovil.ajustesYape) ||
-              _permisos.tiene(PermisosMovil.lectorPagos))
+              conLectorPagos)
             _grupoAjustes('Negocio', [
               if (negocio)
                 _ajusteFila(
@@ -1359,7 +1364,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   'Número y QR para que tus clientes paguen',
                   () => ir(const ConfigYapeScreen()),
                 ),
-              if (_permisos.tiene(PermisosMovil.lectorPagos))
+              if (conLectorPagos)
                 _ajusteFila(
                   Icons.qr_code_scanner_rounded,
                   'Lector de pagos',
@@ -1383,6 +1388,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
               'Dejar una recomendación',
               'Envía tu sugerencia al administrador',
               () => ir(const EnviarRecomendacionScreen()),
+            ),
+            _ajusteFila(
+              Icons.privacy_tip_rounded,
+              'Política de privacidad',
+              'Qué datos usa la app y para qué',
+              () => EnlacesLegales.abrirPrivacidad(context),
             ),
           ]),
           const SizedBox(height: AppEspaciado.sm),

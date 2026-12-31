@@ -1,0 +1,81 @@
+# iOS con Codemagic. Guía paso a paso: docs/PUBLICAR_IOS.md
+#
+# No tiene `triggering`: solo compila cuando se inicia a mano desde Codemagic,
+# para no gastar los minutos gratis en cada push.
+#
+# Aquí no va ninguna clave. Lo que debe existir en Codemagic con ESTOS nombres:
+#   - integración de App Store Connect: codemagic-xnox
+#   - grupo de variables: ios_config
+#       APP_STORE_APPLE_ID     Apple ID numérico de la app en App Store Connect
+#       FIREBASE_IOS_API_KEY   API_KEY de GoogleService-Info.plist
+#       FIREBASE_IOS_APP_ID    GOOGLE_APP_ID de GoogleService-Info.plist
+workflows:
+  ios-testflight:
+    name: iOS TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: codemagic-xnox
+    environment:
+      groups:
+        - ios_config
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.xnoxsoft.app
+      flutter: 3.47.0
+      xcode: "26.6"
+      cocoapods: default
+    scripts:
+      - name: Comprobar variables
+        script: |
+          set -e
+          for v in APP_STORE_APPLE_ID FIREBASE_IOS_API_KEY FIREBASE_IOS_APP_ID; do
+            if [ -z "${!v}" ]; then
+              echo "Falta la variable $v en el grupo ios_config de Codemagic"
+              exit 1
+            fi
+          done
+      - name: Paquetes de Flutter
+        script: |
+          set -e
+          flutter precache --ios
+          flutter pub get
+      - name: Análisis
+        script: flutter analyze --no-fatal-infos
+      - name: Pruebas
+        script: flutter test
+      - name: Pods
+        script: |
+          set -e
+          cd ios
+          pod install
+      - name: Perfiles de firma
+        script: xcode-project use-profiles
+      - name: Compilar el .ipa
+        script: |
+          set -e
+          # Build number: el mayor entre TestFlight y pubspec.yaml, más uno.
+          # En la primera subida TestFlight aún no tiene ninguno.
+          ULTIMO=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" --all-versions || true)
+          case "$ULTIMO" in ''|*[!0-9]*) ULTIMO=0 ;; esac
+          PUBSPEC=$(sed -nE 's/^version:.*\+([0-9]+).*/\1/p' pubspec.yaml)
+          BASE=$(( ULTIMO > PUBSPEC ? ULTIMO : PUBSPEC ))
+          NUMERO=$(( BASE + 1 ))
+          echo "TestFlight: $ULTIMO · pubspec: $PUBSPEC · nuevo: $NUMERO"
+          flutter build ipa --release \
+            --build-number="$NUMERO" \
+            --dart-define=FIREBASE_IOS_API_KEY="$FIREBASE_IOS_API_KEY" \
+            --dart-define=FIREBASE_IOS_APP_ID="$FIREBASE_IOS_APP_ID" \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        # La subida ya deja el build en TestFlight para los probadores internos.
+        # `true` lo enviaría además a la revisión beta de Apple, que solo hace
+        # falta para probadores externos.
+        submit_to_testflight: false
+        # Enviar a revisión de la App Store se hace a mano.
+        submit_to_app_store: false

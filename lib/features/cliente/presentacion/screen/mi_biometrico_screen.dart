@@ -53,8 +53,11 @@ class _MiBiometricoScreenState extends State<MiBiometricoScreen> {
       titulo: rostro ? 'Registrar rostro' : 'Registrar huella',
       mensaje:
           'El equipo ${equipo.nombre} se pondrá a esperar $que. '
-          'Hazlo cuando estés en el gimnasio, frente al equipo.',
-      textoConfirmar: 'Estoy frente al equipo',
+          'Hazlo cuando estés en el gimnasio, frente al equipo.\n\n'
+          'Es un dato sensible y se usa solo para validar tu ingreso. Es '
+          'opcional: también puedes entrar con tu QR o tu documento. Al '
+          'aceptar, autorizas a tu gimnasio a registrarlo.',
+      textoConfirmar: 'Acepto',
       icono: rostro ? Icons.face_retouching_natural : Icons.fingerprint,
     );
     if (!ok || !mounted) return;

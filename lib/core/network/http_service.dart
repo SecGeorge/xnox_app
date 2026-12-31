@@ -5,17 +5,20 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import 'package:cookie_jar/cookie_jar.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xnox_app/core/database/empresa_dao.dart';
 import 'package:xnox_app/core/widgets/widgets_comunes.dart';
 
 class HttpService {
-  //static const String RUTA_GLOBAL = "https://xnonx.xnoxsoft.es/api/";
   // Ruta de arranque / fallback. La ruta real la define la empresa activa del
   // catálogo (tabla `empresa`), que se aplica en init() o al elegirla en la
   // pantalla de selección; esta constante solo se usa si la BD no da una ruta.
-  static const String RUTA_GLOBAL = "http://192.168.1.163/sistema_gimnasio_vf/api/";
+  // La IP de desarrollo solo existe en debug: publicada, siempre HTTPS.
+  static const String RUTA_GLOBAL = kDebugMode
+      ? "http://192.168.1.163/sistema_gimnasio_vf/api/"
+      : "https://xnonx.xnoxsoft.es/api/";
   static final HttpService _instance = HttpService._internal();
   late Dio _dio;
   late CookieManager _cookieManager;

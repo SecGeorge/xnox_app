@@ -12,7 +12,8 @@ import 'package:xnox_app/core/tema/app_tema.dart';
 /// exacta en que termina. Sale por el canal de ALARMA (suena aunque el teléfono
 /// esté en silencio) y con la bandera *insistent* de Android, que repite el
 /// sonido sin parar hasta que el socio toca "Silenciar", abre la notificación
-/// o la descarta. Con la app abierta la alarma se cancela y suena la de la app.
+/// o la descarta. En iOS suena una sola vez: el sistema no permite repetirla ni
+/// saltarse el modo silencio. Con la app abierta la alarma se cancela y suena la de la app.
 class ServicioAlarmaDescanso {
   static final ServicioAlarmaDescanso _instancia = ServicioAlarmaDescanso._();
   factory ServicioAlarmaDescanso() => _instancia;
@@ -40,6 +41,8 @@ class ServicioAlarmaDescanso {
   final _plugin = FlutterLocalNotificationsPlugin();
   Future<void>? _preparando;
 
+  bool get _compatible => Platform.isAndroid || Platform.isIOS;
+
   AndroidFlutterLocalNotificationsPlugin? get _android => _plugin
       .resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin
@@ -51,6 +54,12 @@ class ServicioAlarmaDescanso {
     await _plugin.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('@drawable/ic_notification'),
+        // Sin pedir permiso aquí: en iOS lo pide quien va a usar los avisos.
+        iOS: DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+        ),
       ),
     );
     await _android?.createNotificationChannel(_canal);
@@ -61,9 +70,16 @@ class ServicioAlarmaDescanso {
   /// recordatorios"); en ese caso igual queda programada, pero Android puede
   /// retrasarla unos minutos.
   Future<bool> programar(int segundos) async {
-    if (!Platform.isAndroid) return true;
+    if (!_compatible) return true;
     try {
       await _preparar();
+      if (Platform.isIOS) {
+        await _plugin
+            .resolvePlatformSpecificImplementation<
+              IOSFlutterLocalNotificationsPlugin
+            >()
+            ?.requestPermissions(alert: true, sound: true);
+      }
       final exacta = await puedeSerExacta();
       await _plugin.zonedSchedule(
         id: _id,
@@ -75,6 +91,13 @@ class ServicioAlarmaDescanso {
             ? AndroidScheduleMode.exactAllowWhileIdle
             : AndroidScheduleMode.inexactAllowWhileIdle,
         notificationDetails: NotificationDetails(
+          // Con la app abierta no se muestra: ahí suena el aviso de la app.
+          iOS: const DarwinNotificationDetails(
+            presentAlert: false,
+            presentBanner: false,
+            presentList: false,
+            presentSound: false,
+          ),
           android: AndroidNotificationDetails(
             _canal.id,
             _canal.name,
@@ -113,7 +136,7 @@ class ServicioAlarmaDescanso {
 
   /// Quita la alarma: la programada que aún no sonó o la que está sonando.
   Future<void> cancelar() async {
-    if (!Platform.isAndroid) return;
+    if (!_compatible) return;
     try {
       await _preparar();
       await _plugin.cancel(id: _id);

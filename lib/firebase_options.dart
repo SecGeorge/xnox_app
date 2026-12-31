@@ -26,10 +26,13 @@ class DefaultFirebaseOptions {
       case TargetPlatform.android:
         return android;
       case TargetPlatform.iOS:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for ios - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        if (ios.apiKey.isEmpty || ios.appId.isEmpty) {
+          throw UnsupportedError(
+            'Faltan FIREBASE_IOS_API_KEY y FIREBASE_IOS_APP_ID '
+            '(ver docs/PUBLICAR_IOS.md).',
+          );
+        }
+        return ios;
       case TargetPlatform.macOS:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for macos - '
@@ -51,6 +54,18 @@ class DefaultFirebaseOptions {
         );
     }
   }
+
+  /// Los valores de la app iOS llegan al compilar con --dart-define; en
+  /// Codemagic salen del grupo de variables `ios_config`. Sin ellos la app
+  /// funciona igual, pero sin notificaciones push.
+  static const FirebaseOptions ios = FirebaseOptions(
+    apiKey: String.fromEnvironment('FIREBASE_IOS_API_KEY'),
+    appId: String.fromEnvironment('FIREBASE_IOS_APP_ID'),
+    messagingSenderId: '643859129679',
+    projectId: 'xnoxsoft-6ade4',
+    storageBucket: 'xnoxsoft-6ade4.firebasestorage.app',
+    iosBundleId: 'com.xnoxsoft.app',
+  );
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyB6q-4HvJ8WwKmjN3MYXJbRQmAQFCwk8RM',

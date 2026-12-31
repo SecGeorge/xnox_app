@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:xnox_app/core/legal/enlaces_legales.dart';
 import 'package:xnox_app/core/network/http_service.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
 import 'package:xnox_app/core/widgets/widgets_comunes.dart';
@@ -260,7 +261,19 @@ class _RegistroClienteScreenState extends State<RegistroClienteScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: AppEspaciado.lg),
+              const SizedBox(height: AppEspaciado.sm),
+              TextButton(
+                onPressed: () => EnlacesLegales.abrirPrivacidad(context),
+                child: const Text(
+                  'Al crear tu cuenta aceptas la Política de privacidad. Toca para leerla.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: AppColores.textoSecundario,
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppEspaciado.sm),
               SizedBox(
                 height: 50,
                 child: ElevatedButton(

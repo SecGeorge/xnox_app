@@ -108,6 +108,12 @@ class ServicioNotificaciones {
         // icono pequeño Android solo usa el canal alfa, así que uno opaco se
         // dibuja como un cuadrado blanco macizo.
         android: AndroidInitializationSettings('@drawable/ic_notification'),
+        // Sin pedir permiso aquí: en iOS lo pide quien va a usar los avisos.
+        iOS: DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+        ),
       ),
     );
 
@@ -115,6 +121,16 @@ class ServicioNotificaciones {
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>()
         ?.createNotificationChannel(canal);
+
+    // En iOS el propio sistema muestra el aviso con la app abierta.
+    if (Platform.isIOS) {
+      await FirebaseMessaging.instance
+          .setForegroundNotificationPresentationOptions(
+            alert: true,
+            badge: true,
+            sound: true,
+          );
+    }
   }
 
   /// Pide el permiso de notificaciones. En Android 13+ es obligatorio y sin él
@@ -129,6 +145,7 @@ class ServicioNotificaciones {
   /// queda con el viejo el dispositivo deja de recibir avisos en silencio.
   Future<void> _obtenerToken() async {
     try {
+      if (Platform.isIOS) await _esperarTokenApns();
       _token = await FirebaseMessaging.instance.getToken();
       debugPrint('[FCM] token: $_token');
     } catch (e) {
@@ -141,6 +158,16 @@ class ServicioNotificaciones {
       debugPrint('[FCM] token renovado: $nuevo');
       registrarEnBackend();
     });
+  }
+
+  /// iOS entrega el token de APNs unos instantes después de dar el permiso, y
+  /// sin él `getToken()` falla. Se espera como mucho 5 s; si no llega, el
+  /// token se registrará cuando Firebase avise por `onTokenRefresh`.
+  Future<void> _esperarTokenApns() async {
+    for (var i = 0; i < 10; i++) {
+      if (await FirebaseMessaging.instance.getAPNSToken() != null) return;
+      await Future.delayed(const Duration(milliseconds: 500));
+    }
   }
 
   /// Envía el token al backend de la empresa activa junto con el dueño de la
@@ -192,6 +219,8 @@ class ServicioNotificaciones {
 
   /// Pinta la notificación cuando la app está abierta.
   Future<void> _mostrarEnPrimerPlano(RemoteMessage mensaje) async {
+    // En iOS ya lo mostró el sistema (ver `_prepararCanal`).
+    if (Platform.isIOS) return;
     final aviso = mensaje.notification;
     if (aviso == null) return;
 

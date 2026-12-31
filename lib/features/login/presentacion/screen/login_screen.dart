@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:xnox_app/core/legal/enlaces_legales.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
 import 'package:xnox_app/core/tema/controlador_marca.dart';
 import 'package:xnox_app/core/widgets/logo_gimnasio.dart';
@@ -319,7 +320,14 @@ class _LoginScreenState extends State<LoginScreen> {
                       'Contactanos por WhatsApp 938197971',
                       style: TextStyle(fontSize: 12, color: Colors.black54),
                     ),
-                    const SizedBox(height: 28),
+                    TextButton(
+                      onPressed: () => EnlacesLegales.abrirPrivacidad(context),
+                      child: const Text(
+                        'Política de privacidad',
+                        style: TextStyle(fontSize: 12, color: Colors.black54),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     const Text(
                       'Un producto de',
                       style: TextStyle(fontSize: 11, color: Colors.black38),

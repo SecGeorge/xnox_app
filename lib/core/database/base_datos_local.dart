@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -69,12 +70,14 @@ class BaseDatosLocal {
       'ruta_global': 'https://energylife.xnoxsoft.es/api/',
       'codigo_backend': 'ENERGYLIFE',
     },
-    {
-      'codigo': 'LOCAL',
-      'nombre': 'Sistema Gimnasio VF',
-      'ruta_global': 'http://192.168.1.113/sistema_gimnasio_vf/api/',
-      'codigo_backend': 'LOCAL',
-    },
+    // Servidor de desarrollo: no viaja en la app publicada.
+    if (kDebugMode)
+      {
+        'codigo': 'LOCAL',
+        'nombre': 'Sistema Gimnasio VF',
+        'ruta_global': 'http://192.168.1.113/sistema_gimnasio_vf/api/',
+        'codigo_backend': 'LOCAL',
+      },
   ];
 
   Database? _db;
@@ -343,6 +346,26 @@ class BaseDatosLocal {
   /// esté configurado con su propio código, su servidor sigue reconociendo este.
   /// El arranque lo corrige en cuanto el servidor acepta el código real.
   static const String _codigoBackendPorDefecto = 'PASSIONFIT';
+
+  /// Quita del teléfono todo lo del socio al eliminar su cuenta. La empresa se
+  /// queda: es el gimnasio elegido, no un dato personal.
+  Future<void> borrarDatosDelSocio() async {
+    final base = await db;
+    await base.transaction((txn) async {
+      for (final tabla in const [
+        'serie',
+        'marca',
+        'ejercicio',
+        'rutina_dia',
+        'rutina',
+        'medida',
+        'sync_borrado',
+        'meta',
+      ]) {
+        await txn.delete(tabla);
+      }
+    });
+  }
 
   Future<bool> _existeColumna(Database db, String tabla, String columna) async {
     final info = await db.rawQuery('PRAGMA table_info($tabla)');

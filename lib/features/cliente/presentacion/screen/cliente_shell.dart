@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:xnox_app/core/widgets/dialogo_cerrar_sesion.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:xnox_app/core/legal/enlaces_legales.dart';
 import 'package:xnox_app/core/network/http_service.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
 import 'package:xnox_app/core/widgets/hoja_moderna.dart';
@@ -14,6 +15,8 @@ import 'package:xnox_app/features/cliente/presentacion/screen/membresia_screen.d
 import 'package:xnox_app/features/cliente/presentacion/screen/mis_datos_screen.dart';
 import 'package:xnox_app/features/cliente/presentacion/screen/mi_biometrico_screen.dart';
 import 'package:xnox_app/features/cliente/datos/repositorio_biometrico_socio.dart';
+import 'package:xnox_app/features/cliente/datos/repositorio_eliminar_cuenta.dart';
+import 'package:xnox_app/features/cliente/presentacion/screen/eliminar_cuenta_screen.dart';
 import 'package:xnox_app/features/cliente/presentacion/widget/modal_vencimiento.dart';
 import 'package:xnox_app/features/publicidad/dominio/entidades/publicidad.dart';
 import 'package:xnox_app/features/publicidad/presentacion/controlador/controlador_publicidad.dart';
@@ -315,6 +318,14 @@ class _ClienteShellState extends State<ClienteShell> {
         .push(MaterialPageRoute(builder: (_) => const SeguridadScreen()));
   }
 
+  Future<void> _abrirEliminarCuenta() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => EliminarCuentaScreen(alEliminar: _salirAlLogin),
+      ),
+    );
+  }
+
   Future<void> _cerrarSesion() async {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
@@ -331,6 +342,11 @@ class _ClienteShellState extends State<ClienteShell> {
         const Duration(seconds: 8),
       );
     } catch (_) {}
+    await _salirAlLogin();
+  }
+
+  /// Borra la sesión del teléfono y vuelve al login.
+  Future<void> _salirAlLogin() async {
     await _logout.ejecutar();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
@@ -498,6 +514,22 @@ class _ClienteShellState extends State<ClienteShell> {
                       'Cambiar contraseña',
                       () => ir(_abrirSeguridad),
                     ),
+                    Divider(height: 1, indent: 64, color: AppColores.borde),
+                    _filaMas(
+                      Icons.privacy_tip_rounded,
+                      'Política de privacidad',
+                      'Qué datos usa la app y para qué',
+                      () => ir(() => EnlacesLegales.abrirPrivacidad(context)),
+                    ),
+                    if (eliminarCuentaDisponible) ...[
+                      Divider(height: 1, indent: 64, color: AppColores.borde),
+                      _filaMas(
+                        Icons.delete_forever_rounded,
+                        'Eliminar mi cuenta',
+                        'Borra tu cuenta y tus datos',
+                        () => ir(_abrirEliminarCuenta),
+                      ),
+                    ],
                   ],
                 ),
               ),

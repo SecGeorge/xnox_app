@@ -58,7 +58,10 @@ void main() {
 
     await tester.tap(find.text('Huella'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Estoy frente al equipo'));
+    // Sin aceptar el uso del dato no se pide nada al equipo.
+    expect(find.textContaining('dato sensible'), findsOneWidget);
+    expect(repo.pedidos, isEmpty);
+    await tester.tap(find.text('Acepto'));
     await tester.pumpAndSettle();
 
     expect(repo.pedidos, ['7:huella']);
