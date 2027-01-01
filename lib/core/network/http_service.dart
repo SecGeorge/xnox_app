@@ -175,6 +175,8 @@ class HttpService {
     };
   }
 
+  /// Rehace la sesión del servidor. Se prueba quién es con el token del login;
+  /// el servidor devuelve uno nuevo, así no se vence a quien usa la app.
   Future<bool> intentarRecuperarSesion() async {
     final prefs = await SharedPreferences.getInstance();
     final usuarioId = prefs.getString('idUsuario');
@@ -187,9 +189,15 @@ class HttpService {
         'metodo': 'recuperar_sesion',
         'usuario_id': usuarioId,
         'sucursal_id': sucursalId,
+        'token_sesion': prefs.getString('tokenSesion') ?? '',
       });
-      
+
       final resultado = response.data;
+      final token = resultado['tokenSesion']?.toString() ?? '';
+      // Si mientras tanto se cerró sesión o entró otra cuenta, no se guarda.
+      if (token.isNotEmpty && prefs.getString('idUsuario') == usuarioId) {
+        await prefs.setString('tokenSesion', token);
+      }
       return resultado['resultado'] == true;
     } catch (_) {
       return false;

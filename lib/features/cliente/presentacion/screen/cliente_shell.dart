@@ -526,7 +526,7 @@ class _ClienteShellState extends State<ClienteShell> {
                       _filaMas(
                         Icons.delete_forever_rounded,
                         'Eliminar mi cuenta',
-                        'Borra tu cuenta y tus datos',
+                        'Borra tu acceso a la app',
                         () => ir(_abrirEliminarCuenta),
                       ),
                     ],

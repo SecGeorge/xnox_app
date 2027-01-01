@@ -8,7 +8,7 @@ La app se compila, se firma y se sube desde Codemagic con `codemagic.yaml`. No n
 
 TestFlight puedes usarlo sin esto, pero Apple casi seguro rechazará la app si falta algo de la lista:
 
-- [ ] **Eliminar cuenta.** La pantalla existe, pero está oculta porque falta el método en el backend. Ver [Pendiente en el backend](#pendiente-en-el-backend).
+- [ ] **Eliminar cuenta.** Lista en la app y en el servidor local; falta desplegarla en todos los gimnasios. Ver [Pendiente en el backend](#pendiente-en-el-backend).
 - [ ] **Política de privacidad.** Agregar medidas corporales, nutrición, datos de salud, contacto de emergencia y registro del rostro. Hoy dice que el ingreso biométrico es solo por huella.
 - [ ] **Página de eliminación de datos.** Dice "Perfil → Configuración de la cuenta". La ruta real será **Más → Eliminar mi cuenta**.
 - [ ] **Gimnasio de prueba** con datos ficticios, una cuenta de socio y una de personal.
@@ -229,15 +229,15 @@ La app ya llama a `usuarios.php` así:
 
 Respuesta si se eliminó: `{"voit_exito": 1}`. Si no: `{"voit_exito": 0, "voit_mensaje": "Contraseña incorrecta"}`.
 
-El método debe:
+El método ya existe en el servidor local (`sp_usuario_cliente_eliminar_cuenta`) y falta desplegarlo. Por decisión del negocio:
 
-1. Comprobar que `token_sesion` corresponde a `idUsuario`. Con solo el ID, cualquiera podría borrar cuentas ajenas.
-2. Comprobar la contraseña.
-3. Borrar o anonimizar los datos personales, y no solo desactivar la cuenta: Apple no acepta la desactivación.
-4. Borrar la huella o el rostro, también en los equipos del gimnasio.
-5. Conservar solo lo que exige la ley, como los comprobantes.
+- **Borra** el usuario, la contraseña, las sesiones y los avisos al teléfono.
+- **Conserva** la ficha del cliente y su historial: contratos, pagos, asistencias, medidas y entrenamiento.
+- Exige el token del socio y su contraseña.
 
-Cuando esté desplegado en **todos** los gimnasios, cambia `eliminarCuentaDisponible` a `true` en `lib/features/cliente/datos/repositorio_eliminar_cuenta.dart`.
+**Riesgo en la revisión:** Apple pide borrar también los datos personales asociados, salvo los que la ley obligue a conservar. La pantalla dice qué se conserva y que su borrado se pide en recepción, pero Apple puede pedir más.
+
+La opción ya está activa (`eliminarCuentaDisponible = true`). Despliega el método y el SQL en **todos** los gimnasios antes de publicar: donde falte, la app dirá que no se pudo eliminar.
 
 ## Fuentes oficiales
 

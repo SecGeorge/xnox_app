@@ -56,7 +56,10 @@ class _SeguridadScreenState extends State<SeguridadScreen> {
       }
 
       // 2) Establecemos la nueva contraseña.
-      final error = await _controlador.cambiarPassword(_nuevaController.text);
+      final error = await _controlador.cambiarPassword(
+        _actualController.text,
+        _nuevaController.text,
+      );
       if (!mounted) return;
       setState(() => _isSaving = false);
       if (error == null) {

@@ -31,6 +31,6 @@ class ControladorAjustes {
   Future<bool> verificarPassword(String actual) =>
       _repositorio.verificarPassword(actual);
 
-  Future<String?> cambiarPassword(String nueva) =>
-      _repositorio.cambiarPassword(nueva);
+  Future<String?> cambiarPassword(String actual, String nueva) =>
+      _repositorio.cambiarPassword(actual, nueva);
 }

@@ -1,14 +1,15 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xnox_app/core/database/base_datos_local.dart';
 import 'package:xnox_app/core/network/http_service.dart';
+import 'package:xnox_app/features/cliente/datos/almacen_rutinas.dart';
 
 /// Eliminación de la cuenta del socio desde la app (Apple 5.1.1 v).
 ///
-/// Depende de `usuarios.php → eliminar_cuenta`, que TODAVÍA NO EXISTE en el
-/// backend. Mientras esto esté en false la opción no se muestra; hay que
-/// ponerlo en true cuando el método esté desplegado en todos los gimnasios, y
-/// antes de enviar la app a revisión de la App Store.
-const bool eliminarCuentaDisponible = false;
+/// Usa `usuarios.php → eliminar_cuenta`: borra su acceso a la app y conserva su
+/// ficha de cliente en el gimnasio. El método tiene que estar desplegado en
+/// TODOS los gimnasios antes de publicar una versión con esto en true; donde
+/// falte, la app solo mostrará que no se pudo eliminar.
+const bool eliminarCuentaDisponible = true;
 
 class RepositorioEliminarCuenta {
   RepositorioEliminarCuenta([HttpService? http]) : _http = http ?? HttpService();
@@ -17,9 +18,16 @@ class RepositorioEliminarCuenta {
 
   /// Pide al gimnasio que elimine la cuenta. Devuelve el mensaje de error, o
   /// null si se eliminó. El backend debe comprobar [password] y el token de la
-  /// sesión, y responder `{"voit_exito": 1}` solo si borró los datos.
+  /// sesión, y responder `{"voit_exito": 1}` solo si borró el acceso.
   Future<String?> eliminar(String password) async {
     const fallo = 'No se pudo eliminar tu cuenta. Inténtalo de nuevo.';
+    // El gimnasio conserva el entrenamiento: se sube lo pendiente antes de
+    // perder la sesión y borrar la copia del teléfono.
+    try {
+      await AlmacenRutinas.instancia.sincronizarEntrenamiento().timeout(
+        const Duration(seconds: 8),
+      );
+    } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
     final r = await _http.registrar({
       'metodo': 'eliminar_cuenta',

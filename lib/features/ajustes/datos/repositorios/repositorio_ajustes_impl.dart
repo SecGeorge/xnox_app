@@ -190,12 +190,16 @@ class RepositorioAjustesImpl {
   }
 
   /// Cambia la contraseña del usuario. Devuelve `null` si salió bien o un
-  /// mensaje de error legible.
-  Future<String?> cambiarPassword(String nueva) async {
+  /// mensaje de error legible. El servidor exige [actual]: es la prueba de que
+  /// quien la cambia es el dueño de la cuenta.
+  Future<String?> cambiarPassword(String actual, String nueva) async {
+    final prefs = await SharedPreferences.getInstance();
     final resp = await _httpService.obtenerConDatos({
       'metodo': 'cambiar_pass',
       'password': nueva,
+      'password_actual': actual,
       'idUsuario': await _usuarioId(),
+      'token_sesion': prefs.getString('tokenSesion') ?? '',
     }, 'usuarios.php');
 
     if (resp == true) return null;

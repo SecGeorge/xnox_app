@@ -74,17 +74,19 @@ class _EliminarCuentaScreenState extends State<EliminarCuentaScreen> {
       children: [
         const CabeceraApp(
           titulo: 'Eliminar mi cuenta',
-          subtitulo: 'Borra tu cuenta y tus datos personales',
+          subtitulo: 'Borra tu acceso a la app',
         ),
         const SizedBox(height: AppEspaciado.md + 4),
         const TarjetaPlana(
           child: Text(
-            'Se eliminan tu acceso a la app, tus datos personales y de '
-            'contacto, tu foto, tus medidas, tu entrenamiento, tu nutrición y '
-            'tu huella o rostro si los registraste.\n\n'
-            'El gimnasio conserva los comprobantes de pago el tiempo que exige '
-            'la ley. Eliminar la cuenta no cancela tu contrato de membresía ni '
-            'genera devoluciones: eso se gestiona en recepción.',
+            'Se eliminan tu usuario, tu contraseña y los avisos a este '
+            'teléfono. También se borra lo que solo está guardado en este '
+            'teléfono.\n\n'
+            'Tu ficha de cliente se conserva en el gimnasio: tus datos, '
+            'contratos, pagos, asistencias, medidas y entrenamiento. Para pedir '
+            'que los borren, habla con recepción.\n\n'
+            'Eliminar la cuenta no cancela tu membresía ni genera '
+            'devoluciones. Puedes volver a registrarte con tu DNI.',
             style: TextStyle(height: 1.45),
           ),
         ),

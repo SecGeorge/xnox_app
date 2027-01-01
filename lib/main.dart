@@ -35,6 +35,9 @@ void main() async {
   if (empresaActiva != null) {
     unawaited(_sincronizarRutaConPanel(empresaActiva));
   }
+  // Renueva el token de sesión (dura 30 días) para que a quien abre la app
+  // seguido no se le pida entrar otra vez. También en segundo plano.
+  unawaited(HttpService().intentarRecuperarSesion());
   // Colores y logo del gimnasio activo, antes del primer frame para que la
   // app no arranque con otra paleta y luego cambie.
   await ControladorMarca.instancia.cargar();
