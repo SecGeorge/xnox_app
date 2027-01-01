@@ -63,6 +63,53 @@ workflows:
       - prueba_ios/*
       - /tmp/xcodebuild_logs/*.log
 
+  # Capturas para la ficha de la App Store: recorre la app en un simulador con
+  # un socio ficticio (integration_test/capturas_test.dart). Sin firma ni claves.
+  ios-capturas:
+    name: iOS capturas de la tienda
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      flutter: 3.47.0
+      xcode: "26.6"
+      cocoapods: default
+    scripts:
+      - name: Paquetes de Flutter
+        script: |
+          set -e
+          flutter precache --ios
+          flutter pub get
+      - name: Pods
+        script: |
+          set -e
+          cd ios
+          pod install
+      - name: Recorrer la app y tomar capturas
+        script: |
+          set -eo pipefail
+          mkdir -p capturas
+          # App Store Connect pide 6.9": 1320x2868, 1290x2796 o 1260x2736.
+          ID=$(xcrun simctl list devices available | grep -E "^ +iPhone.* Pro Max \(" | grep -oE "[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}" | tail -1)
+          if [ -z "$ID" ]; then
+            echo "No hay ningún simulador iPhone Pro Max"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          xcrun simctl bootstatus "$ID" -b
+          xcrun simctl status_bar "$ID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+          flutter test integration_test/capturas_test.dart -d "$ID" 2>&1 | while IFS= read -r LINEA; do
+            echo "$LINEA"
+            case "$LINEA" in
+              *CAPTURA:*)
+                NOMBRE=$(echo "$LINEA" | sed -E 's/.*CAPTURA:([a-z0-9_]+).*/\1/')
+                xcrun simctl io "$ID" screenshot "capturas/$NOMBRE.png" </dev/null
+                ;;
+            esac
+          done
+          sips -g pixelWidth -g pixelHeight capturas/*.png
+    artifacts:
+      - capturas/*.png
+
   ios-testflight:
     name: iOS TestFlight
     instance_type: mac_mini_m2
