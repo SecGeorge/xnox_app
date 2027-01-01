@@ -146,11 +146,21 @@ class _CodigoEmpresaScreenState extends State<CodigoEmpresaScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // El nombre de la app es su logo
                   Image.asset(
-                    'assets/imagenes/marca/logo_xnet.png',
-                    height: 40,
-                    semanticLabel: 'XNET',
+                    'assets/imagenes/marca/isotipo_xnox.png',
+                    height: 72,
+                    excludeFromSemantics: true,
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'XNOX SOFT',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1,
+                      color: Colors.black,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   const Text(

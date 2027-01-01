@@ -160,7 +160,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ValueListenableBuilder<MarcaGimnasio>(
                 valueListenable: ControladorMarca.instancia.marca,
                 builder: (context, marca, _) => Text(
-                  (marca.nombre ?? '').isEmpty ? 'XCOUNT' : marca.nombre!,
+                  (marca.nombre ?? '').isEmpty ? 'XNOX SOFT' : marca.nombre!,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 32,
@@ -325,19 +325,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: const Text(
                         'Política de privacidad',
                         style: TextStyle(fontSize: 12, color: Colors.black54),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Un producto de',
-                      style: TextStyle(fontSize: 11, color: Colors.black38),
-                    ),
-                    const SizedBox(height: 6),
-                    Opacity(
-                      opacity: 0.75,
-                      child: Image.asset(
-                        'assets/imagenes/marca/logo_xcount.png',
-                        height: 22,
                       ),
                     ),
                   ],

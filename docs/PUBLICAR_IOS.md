@@ -113,7 +113,7 @@ Completa la ficha, la privacidad, la clasificación por edad y las notas para el
 
 ## Borrador de la ficha
 
-**Nombre** (máx. 30): `XNET: tu gimnasio`
+**Nombre** (máx. 30): `XNOX SOFT`
 
 **Subtítulo** (máx. 30): `Membresía, rutinas y reservas`
 
@@ -124,7 +124,7 @@ Completa la ficha, la privacidad, la clasificación por edad y las notas para el
 
 **Descripción:**
 
-> XNET es la app de los gimnasios que trabajan con XNOX SOFT. Escribe el código de tu gimnasio, entra con tu cuenta y lleva tu entrenamiento en el teléfono.
+> XNOX SOFT es la app de los gimnasios que trabajan con nuestro sistema. Escribe el código de tu gimnasio, entra con tu cuenta y lleva tu entrenamiento en el teléfono.
 >
 > SI ERES SOCIO
 > • Consulta tu plan, tu vencimiento y tus asistencias
@@ -153,7 +153,7 @@ Completa la ficha, la privacidad, la clasificación por edad y las notas para el
 
 Completa lo que está entre corchetes. No guardes las contraseñas en este archivo.
 
-> XNET is a companion app for gyms that use the XNOX SOFT management system. The interface is in Spanish.
+> XNOX SOFT is a companion app for gyms that use our management system. The interface is in Spanish.
 >
 > HOW TO SIGN IN
 > 1. On first launch, enter the gym code: [GYM CODE]

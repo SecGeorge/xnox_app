@@ -75,8 +75,8 @@ dev_dependencies:
 # Configuración del icono de la app. Tras cambiar algo aquí ejecuta:
 #   dart run flutter_launcher_icons
 #
-# Los PNG se generan desde `assets/icon/logo.png` (el logo completo) con el
-# script `herramientas/generar_iconos.sh`, que recorta el isotipo y lo centra.
+# Los PNG se generan desde `assets/icon/isotipo.png` (la marca sin texto) con
+# el script `herramientas/generar_iconos.sh`, que la recorta y la centra.
 # El logo completo NO sirve de icono: es 2:1 y con márgenes enormes, así que
 # dentro de un cuadro se ve diminuto y al recortarlo en círculo desaparece.
 #
@@ -121,7 +121,7 @@ flutter:
     - assets/imagenes/medidas/
     # Portadas de Nutrición (Unsplash, licencia libre).
     - assets/imagenes/nutricion/
-    # Logo de XCOUNT (nuestro, no del gimnasio): solo se usa en el login.
+    # Isotipo de XNOX (nuestro, no del gimnasio): pantalla del código.
     - assets/imagenes/marca/
     # Sonidos del temporizador de descanso (generados, sin licencia de terceros).
     - assets/sonidos/
