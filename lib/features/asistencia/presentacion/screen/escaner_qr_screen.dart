@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:xnox_app/core/widgets/barra_estado.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
 
 /// Cámara a pantalla completa para leer el QR del pase del socio. Devuelve el
@@ -52,6 +53,7 @@ class _EscanerQrScreenState extends State<EscanerQrScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
+          const BarraEstado.sobreFoto(child: SizedBox.expand()),
           MobileScanner(
             controller: _camara,
             onDetect: _alDetectar,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:xnox_app/core/widgets/barra_estado.dart';
 import 'package:xnox_app/features/entrenamiento_funcional/dominio/metodologia.dart';
 import 'package:xnox_app/features/entrenamiento_funcional/dominio/motor_rutina.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
@@ -76,7 +77,7 @@ class _DetalleRutinaScreenState extends State<DetalleRutinaScreen> {
           : ListView(
               padding: const EdgeInsets.only(bottom: 100),
               children: [
-                _portada(rutina),
+                BarraEstado.sobreFoto(child: _portada(rutina)),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
                     AppEspaciado.md,
