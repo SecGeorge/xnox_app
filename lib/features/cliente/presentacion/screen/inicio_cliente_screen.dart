@@ -25,6 +25,12 @@ import 'package:xnox_app/features/cliente/presentacion/widget/banners_inicio.dar
 import 'package:xnox_app/features/cliente/presentacion/widget/cabecera_inicio.dart';
 import 'package:xnox_app/features/cliente/presentacion/widget/foto_sesion.dart';
 import 'package:xnox_app/features/cliente/presentacion/widget/modal_vencimiento.dart';
+import 'package:xnox_app/features/nutricion/datos/repositorio_nutricion.dart';
+import 'package:xnox_app/features/nutricion/dominio/nutricion.dart';
+import 'package:xnox_app/features/nutricion/dominio/nutricion_hoy.dart';
+import 'package:xnox_app/features/nutricion/presentacion/controlador/controlador_nutricion.dart';
+import 'package:xnox_app/features/nutricion/presentacion/screen/plan_nutricion_screen.dart';
+import 'package:xnox_app/features/nutricion/presentacion/widget/tarjeta_nutricion_hoy.dart';
 import 'package:xnox_app/features/tienda/dominio/entidades/producto_tienda.dart';
 import 'package:xnox_app/features/tienda/presentacion/controlador/controlador_tienda.dart';
 import 'package:xnox_app/core/widgets/foto_tarjeta.dart';
@@ -83,11 +89,24 @@ class _InicioClienteScreenState extends State<InicioClienteScreen> {
   /// salir el aviso de vencimiento.
   bool _novedadesListas = false;
   _RutinaDeHoy? _hoy;
+  ResumenNutricion? _nutricion;
 
   @override
   void initState() {
     super.initState();
+    ControladorNutricion.ultimo.addListener(_alCambiarNutricion);
     _cargar();
+  }
+
+  @override
+  void dispose() {
+    ControladorNutricion.ultimo.removeListener(_alCambiarNutricion);
+    super.dispose();
+  }
+
+  void _alCambiarNutricion() {
+    final r = ControladorNutricion.ultimo.value;
+    if (mounted && r != null) setState(() => _nutricion = r);
   }
 
   Future<void> _cargar() async {
@@ -114,6 +133,7 @@ class _InicioClienteScreenState extends State<InicioClienteScreen> {
       _cargarPuntos(),
       _cargarClases(),
       _cargarProductos(),
+      _cargarNutricion(),
     ]);
   }
 
@@ -215,6 +235,24 @@ class _InicioClienteScreenState extends State<InicioClienteScreen> {
     } catch (_) {
       /* sin red, o la sucursal no tiene almacén: no sale el banner */
     }
+  }
+
+  Future<void> _cargarNutricion() async {
+    try {
+      final hoy = DateTime.now();
+      final r = await RepositorioNutricion().resumen(desde: hoy, hasta: hoy);
+      if (mounted) setState(() => _nutricion = r);
+    } catch (_) {
+      /* sin red, o el gimnasio no tiene nutrición: no sale la tarjeta */
+    }
+  }
+
+  /// El plan del entrenador, con lo ya cargado para que abra sin esperar.
+  Future<void> _abrirPlanNutricion() async {
+    final c = ControladorNutricion()..resumen = _nutricion;
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => PlanNutricionScreen(controlador: c)),
+    );
   }
 
   /// Al volver puede haber reservado o cancelado: el banner muestra sus cupos.
@@ -345,6 +383,11 @@ class _InicioClienteScreenState extends State<InicioClienteScreen> {
               ),
               _tarjetaRutinaDeHoy(),
               const SizedBox(height: AppEspaciado.lg + 4),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 250),
+                alignment: Alignment.topCenter,
+                child: _seccionNutricion(),
+              ),
               _tituloSeccion(Icons.fitness_center_rounded, 'Tu gimnasio'),
               _accesos(),
               const SizedBox(height: AppEspaciado.lg + 4),
@@ -571,6 +614,33 @@ class _InicioClienteScreenState extends State<InicioClienteScreen> {
         customBorder: const CircleBorder(),
         onTap: onTap,
         child: SizedBox(width: 42, height: 42, child: Center(child: child)),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------- Nutrición de hoy
+
+  Widget _seccionNutricion() {
+    final r = _nutricion;
+    if (r == null) return const SizedBox(width: double.infinity);
+    void abrir() => widget.onIrA(DestinoCliente.nutricion);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppEspaciado.lg + 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _tituloSeccion(
+            Icons.restaurant_rounded,
+            'Tu nutrición de hoy',
+            accion: 'Ver más',
+            onAccion: abrir,
+          ),
+          TarjetaNutricionHoy(
+            hoy: NutricionHoy(r, DateTime.now()),
+            onPlan: _abrirPlanNutricion,
+            onNutricion: abrir,
+          ),
+        ],
       ),
     );
   }

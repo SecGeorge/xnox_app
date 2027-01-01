@@ -8,6 +8,10 @@ import 'package:xnox_app/features/nutricion/dominio/nutricion.dart';
 class ControladorNutricion extends ChangeNotifier {
   final _repo = RepositorioNutricion();
 
+  /// Lo último que cargó cualquier pantalla de Nutrición: el inicio lo escucha
+  /// para no quedarse con cifras viejas tras registrar una comida.
+  static final ValueNotifier<ResumenNutricion?> ultimo = ValueNotifier(null);
+
   ResumenNutricion? resumen;
   String? error;
   bool cargando = false;
@@ -32,6 +36,7 @@ class ControladorNutricion extends ChangeNotifier {
         desde: DateTime(hoy.year, hoy.month, hoy.day - (diasHistorial - 1)),
         hasta: hoy,
       );
+      ultimo.value = resumen;
     } catch (e) {
       error = '$e';
     }
