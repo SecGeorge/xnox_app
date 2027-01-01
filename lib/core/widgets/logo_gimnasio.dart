@@ -4,7 +4,7 @@ import 'package:xnox_app/core/tema/controlador_marca.dart';
 import 'package:xnox_app/core/widgets/imagen_red.dart';
 
 /// Logo del gimnasio al que apunta la app, sin marco: solo la imagen. Si no
-/// tiene logo o no carga, muestra la inicial de su nombre con el color de marca.
+/// tiene logo o no carga, muestra el predeterminado: el del icono de la app.
 ///
 /// Si el logo de la web es blanco y se pierde sobre fondos claros, el admin
 /// sube otro solo para la app (Ajustes → Logo y colores de la app).
@@ -61,28 +61,25 @@ class _Logo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final nombre = marca.nombre ?? '';
-    final inicial = Container(
+    // El mismo dibujo del icono de la app. Va sobre un recuadro blanco porque
+    // es negro: así se ve igual en fondos claros y sobre el color de marca.
+    final predeterminado = Container(
       width: tamano,
       height: tamano,
-      alignment: Alignment.center,
+      padding: EdgeInsets.all(tamano * 0.16),
       decoration: BoxDecoration(
-        color: AppColores.primario.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(tamano * 0.28),
+        color: Colors.white,
+        border: Border.all(color: AppColores.borde),
+        borderRadius: BorderRadius.circular(tamano * 0.22),
       ),
-      child: Text(
-        nombre.isEmpty ? '?' : nombre.characters.first.toUpperCase(),
-        style: TextStyle(
-          fontSize: tamano * 0.45,
-          fontWeight: FontWeight.w800,
-          color: AppColores.primario,
-        ),
+      child: Image.asset(
+        'assets/imagenes/marca/isotipo_xnox.png',
+        fit: BoxFit.contain,
+        semanticLabel: 'XNOX SOFT',
       ),
     );
     final url = marca.logoUrl;
-    if (url == null || url.isEmpty) {
-      return nombre.isEmpty ? const SizedBox.shrink() : inicial;
-    }
+    if (url == null || url.isEmpty) return predeterminado;
     return SizedBox(
       width: tamano,
       height: tamano,
@@ -90,7 +87,7 @@ class _Logo extends StatelessWidget {
         url,
         fit: BoxFit.contain,
         cacheWidth: (tamano * 3).ceil(),
-        errorBuilder: (_, _, _) => inicial,
+        errorBuilder: (_, _, _) => predeterminado,
       ),
     );
   }
