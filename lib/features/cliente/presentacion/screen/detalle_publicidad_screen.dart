@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:xnox_app/core/widgets/barra_estado.dart';
 import 'package:xnox_app/features/cliente/presentacion/screen/cliente_publicidad_screen.dart';
 import 'package:intl/intl.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
@@ -26,26 +27,28 @@ class DetallePublicidadScreen extends StatelessWidget {
           // Imagen grande (con zoom) o banner de marca, con atrás encima.
           Stack(
             children: [
-              SizedBox(
-                height: 280 + top,
-                width: double.infinity,
-                child: p.imagenUrl != null && p.imagenUrl!.isNotEmpty
-                    ? InteractiveViewer(
-                        child: Image(
-                          // Mismo proveedor que la lista: ya está en caché.
-                          image: imagenNovedad(p.imagenUrl!),
-                          fit: BoxFit.cover,
-                          width: double.infinity,
-                          loadingBuilder: (context, child, progress) =>
-                              progress == null
-                              ? child
-                              : const Center(
-                                  child: CircularProgressIndicator(),
-                                ),
-                          errorBuilder: (context, error, stack) => _banner(),
-                        ),
-                      )
-                    : _banner(),
+              BarraEstado.sobreFoto(
+                child: SizedBox(
+                  height: 280 + top,
+                  width: double.infinity,
+                  child: p.imagenUrl != null && p.imagenUrl!.isNotEmpty
+                      ? InteractiveViewer(
+                          child: Image(
+                            // Mismo proveedor que la lista: ya está en caché.
+                            image: imagenNovedad(p.imagenUrl!),
+                            fit: BoxFit.cover,
+                            width: double.infinity,
+                            loadingBuilder: (context, child, progress) =>
+                                progress == null
+                                ? child
+                                : const Center(
+                                    child: CircularProgressIndicator(),
+                                  ),
+                            errorBuilder: (context, error, stack) => _banner(),
+                          ),
+                        )
+                      : _banner(),
+                ),
               ),
               Positioned(
                 top: top + 8,

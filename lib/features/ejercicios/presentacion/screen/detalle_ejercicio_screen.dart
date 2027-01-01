@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:xnox_app/core/tema/app_tema.dart';
+import 'package:xnox_app/core/widgets/barra_estado.dart';
 import 'package:xnox_app/core/widgets/diseno_app.dart';
 import 'package:xnox_app/features/ejercicios/datos/repositorio_ejercicios.dart';
 import 'package:xnox_app/features/ejercicios/presentacion/screen/reproductor_ejercicio_screen.dart';
@@ -103,7 +104,7 @@ class _DetalleEjercicioScreenState extends State<DetalleEjercicioScreen> {
         children: [
           Stack(
             children: [
-              _galeria(),
+              BarraEstado.sobreFoto(child: _galeria()),
               // Atrás flotando sobre la foto, como en la sesión de ejercicio.
               Positioned(
                 top: MediaQuery.of(context).padding.top + 8,
